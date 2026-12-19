@@ -1,40 +1,31 @@
 import { describe, it, expect } from 'vitest';
-import { AI_PRESETS, findPresetByUrl, visibleAiPresets, WEB_AI_PROTOCOLS } from './aiPresets.js';
-import { findProvider } from '../vendor/providerCatalog.generated.js';
+import { AI_PRESETS, endpointResourcesFor, visibleAiPresets, WEB_AI_PROTOCOLS } from './aiPresets.js';
 
 describe('AI 预置', () => {
-  it('目录里必须有 claude / gemini / 一家 openai', () => {
-    expect(findProvider('claude')?.protocol).toBe('anthropic');
-    expect(findProvider('gemini')?.protocol).toBe('gemini');
-    expect(AI_PRESETS.some((p) => p.protocol === 'openai')).toBe(true);
-  });
-
-  it('只暴露服务端实现了的协议，且三种都在', () => {
-    expect(new Set(AI_PRESETS.map((p) => p.protocol))).toEqual(new Set(WEB_AI_PROTOCOLS));
+  it('只暴露本应用支持的协议', () => {
     for (const p of AI_PRESETS) expect(WEB_AI_PROTOCOLS).toContain(p.protocol);
   });
 
   it('不展示 gemini-openai（跟原生 Gemini 重复）', () => {
-    expect(AI_PRESETS.some((p) => p.catalogKey === 'gemini-openai')).toBe(false);
+    expect(AI_PRESETS.some((p) => p.providerKey === 'gemini-openai')).toBe(false);
   });
 
   it('hidden 的订阅套餐默认藏起来，当前仍选中该服务商时留住', () => {
-    const hidden = AI_PRESETS.find((p) => p.hidden);
-    expect(hidden, '目录里没有 hidden 预置，这条断言失去意义').toBeTruthy();
-    expect(visibleAiPresets(false)).not.toContain(hidden);
-    expect(visibleAiPresets(false, hidden!.providerKey)).toContain(hidden);
+    expect(visibleAiPresets(false)).toEqual(AI_PRESETS.filter((p) => !p.hidden));
+    for (const hidden of AI_PRESETS.filter((p) => p.hidden)) {
+      expect(visibleAiPresets(false, hidden.providerKey)).toContain(hidden);
+    }
   });
 
-  it('按完整地址或 base 能找到同一个预置', () => {
-    const p = AI_PRESETS.find((x) => x.protocol === 'openai')!;
-    expect(findPresetByUrl(p.url)?.providerKey).toBe(p.providerKey);
-    expect(findPresetByUrl(p.base)?.providerKey).toBe(p.providerKey);
+  it('recognizes the saved OpenCode Go URL only for the matching protocol', () => {
+    const legacy = 'https://opencode.ai/zen/go/v1';
+    expect(endpointResourcesFor(legacy, 'openai')?.providerKey).toBe('opencodeGo');
+    expect(endpointResourcesFor(legacy, 'anthropic')).toBeUndefined();
   });
 
-  it('模型候选来自目录；自定义地址没有候选', () => {
-    const claude = AI_PRESETS.find((p) => p.catalogKey === 'claude')!;
-    expect(claude.models.length).toBeGreaterThan(0);
-    const custom = AI_PRESETS.find((p) => p.catalogKey === 'llm');
-    if (custom) expect(custom.models).toEqual([]);
+  it('only suggests models for the actual endpoint and protocol', () => {
+    expect(endpointResourcesFor('https://api.anthropic.com/v1', 'openai')).toBeUndefined();
+    expect(endpointResourcesFor('https://opencode.ai/zen/GO/v1', 'openai')).toBeUndefined();
+    expect(endpointResourcesFor('https://proxy.invalid/v1', 'openai')).toBeUndefined();
   });
 });

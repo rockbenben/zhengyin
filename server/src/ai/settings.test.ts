@@ -47,6 +47,17 @@ describe('AI 设置', () => {
     expect(moved.endpoints.deepseek!.key).toBe('');
   });
 
+  it('only reuses the masked credential on the same origin', () => {
+    const s = stored();
+    const update = (baseUrl: string) => mergeAiSettings({
+      ...s,
+      endpoints: { deepseek: { ...s.endpoints.deepseek, baseUrl, key: '••••5678' } },
+    }, s).endpoints.deepseek!;
+    expect(update('https://a.test/v2').key).toBe('sk-12345678');
+    expect(update('http://a.test/v1').key).toBe('');
+    expect(update('https://a.test:8443/v1').key).toBe('');
+  });
+
   it('空地址的记录被丢弃；非法协议直接拒绝', () => {
     const dropped = mergeAiSettings({
       ...stored(),

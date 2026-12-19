@@ -53,7 +53,13 @@ describe('AI 设置：接口模式', () => {
     await chooseProvider('DeepSeek', 'deep');
 
     expect((screen.getByLabelText('接口地址') as HTMLInputElement).value).toBe('https://api.deepseek.com');
-    expect(screen.getByText('DeepSeek Flash')).toBeTruthy();
+    expect(screen.getByRole('combobox', { name: '模型' })).toHaveProperty('value', 'deepseek-flash');
+    const docs = screen.getByRole('link', { name: 'API 文档' });
+    const keyLink = screen.getByRole('link', { name: '获取密钥' });
+    expect(docs).toHaveProperty('href', 'https://api-docs.deepseek.com/');
+    expect(keyLink).toHaveProperty('href', 'https://platform.deepseek.com/api_keys');
+    expect(docs.parentElement?.contains(screen.getByText('服务商', { exact: true }))).toBe(true);
+    expect(keyLink.parentElement?.contains(screen.getByText('密钥', { exact: true }))).toBe(true);
   });
 
   it('已保存的密钥只显示打码', async () => {
@@ -80,7 +86,7 @@ describe('AI 设置：接口模式', () => {
 
     await chooseProvider('DeepSeek');
     expect((screen.getByLabelText('密钥') as HTMLInputElement).value).toBe('sk-test-1234');
-    expect(screen.getByText('DeepSeek Flash')).toBeTruthy();
+    expect(screen.getByRole('combobox', { name: '模型' })).toHaveProperty('value', 'deepseek-flash');
   });
 
   it('展开已预填模型的列表时可按 ID 搜索，手填值会随服务商保留', async () => {
@@ -95,19 +101,19 @@ describe('AI 设置：接口模式', () => {
     fireEvent.mouseDown(model);
     expect(await screen.findByRole('option', { name: /DeepSeek Flash.*默认/ })).toBeTruthy();
     expect(screen.getByRole('option', { name: /DeepSeek V4 Pro/ })).toBeTruthy();
-    fireEvent.change(model, { target: { value: 'deepseek-v4-pro' } });
+    fireEvent.change(model, { target: { value: 'v4-pro' } });
     expect(screen.queryByRole('option', { name: /DeepSeek Flash/ })).toBeNull();
     fireEvent.click(screen.getByRole('option', { name: /DeepSeek V4 Pro/ }));
 
-    fireEvent.click(screen.getByRole('button', { name: '手填 ID' }));
-    const input = screen.getByRole('textbox', { name: '模型' });
-    expect(input).toHaveProperty('value', 'deepseek-v4-pro');
-    fireEvent.change(input, { target: { value: 'my-model' } });
+    expect(model).toHaveProperty('value', 'deepseek-v4-pro');
+    fireEvent.change(model, { target: { value: 'my-model' } });
     await chooseProvider('OpenAI');
     await chooseProvider('DeepSeek');
-    expect(screen.getByText('my-model')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: '手填 ID' }));
-    expect(screen.getByRole('textbox', { name: '模型' })).toHaveProperty('value', 'my-model');
+    expect(screen.getByRole('combobox', { name: '模型' })).toHaveProperty('value', 'my-model');
+
+    fireEvent.change(screen.getByLabelText('接口地址'), { target: { value: 'https://example.test/v1' } });
+    expect(screen.queryByRole('link', { name: 'API 文档' })).toBeNull();
+    expect(screen.queryByRole('link', { name: '获取密钥' })).toBeNull();
   });
 
   it('订阅套餐默认从选择器隐藏，开启高级选项后可以选择', async () => {

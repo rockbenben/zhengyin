@@ -1,5 +1,6 @@
-export const SUPPORTED_PROTOCOLS = ['openai', 'anthropic', 'gemini'] as const;
-export type AiProtocol = typeof SUPPORTED_PROTOCOLS[number];
+import { randomUUID } from 'node:crypto';
+import { findCatalogProviderByEndpoint } from '../vendor/providerCatalog.generated.js';
+import type { AiProtocol } from './settings.js';
 
 export interface AiMessage { role: 'system' | 'user' | 'assistant'; content: string }
 export interface AiConfig { protocol: AiProtocol; baseUrl: string; key: string; model: string }
@@ -23,6 +24,11 @@ export function redactUrl(raw: string): string {
   }
 }
 
+// The same generated lookup handles current, legacy and scoped endpoints.
+export function sessionHeaderForUrl(baseUrl: string, protocol: AiProtocol = 'openai'): string | undefined {
+  return findCatalogProviderByEndpoint(baseUrl, protocol)?.sessionHeader;
+}
+
 const trimSlash = (s: string): string => s.trim().replace(/\/+$/, '');
 
 /** 认完整动作地址 / 版本路径 / 光域名三种填法 */
@@ -38,6 +44,13 @@ const messagesUrl = (base: string): string => {
   if (u.endsWith('/messages')) return u;
   if (/\/v1$/i.test(u)) return `${u}/messages`;
   return `${u}/v1/messages`;
+};
+
+const geminiUrl = (base: string, model: string): string => {
+  const u = trimSlash(base).replace(/\/models$/i, '');
+  const path = u.replace(/^https?:\/\/[^/]+/i, '');
+  const root = path === '' ? `${u}/v1beta` : u;
+  return `${root}/models/${encodeURIComponent(model)}:generateContent`;
 };
 
 const systemOf = (messages: AiMessage[]): string =>
@@ -66,12 +79,13 @@ async function parseError(res: Response, url: string): Promise<AiError> {
 
 /**
  * 三协议共用的一次非流式调用。不发温度/思考参数：档位是各家的私事，
- * 这一版只要求「给我一段能读的文字」。
+ * 这一版只要求「给我一段能读的文字」。`maxTokens` 只对 Anthropic / Gemini 生效——
+ * OpenAI 请求体不带 `max_tokens`（GPT-5/6 推理模型会 400）。
  */
 export async function callAi(
   config: AiConfig,
   messages: AiMessage[],
-  opts: { fetchFn?: typeof fetch; timeoutMs?: number; maxTokens?: number; signal?: AbortSignal } = {},
+  opts: { fetchFn?: typeof fetch; timeoutMs?: number; maxTokens?: number; signal?: AbortSignal; sessionId?: string } = {},
 ): Promise<string> {
   const fetchFn = opts.fetchFn ?? fetch;
   const timeoutMs = opts.timeoutMs ?? 180_000;
@@ -86,39 +100,52 @@ export async function callAi(
     let url: string;
     let headers: Record<string, string>;
     let body: unknown;
+    const key = config.key.trim();
 
     if (config.protocol === 'openai') {
       url = chatUrl(config.baseUrl);
       headers = {
         'content-type': 'application/json',
-        ...(config.key ? { Authorization: `Bearer ${config.key}` } : {}),
+        ...(key ? { Authorization: `Bearer ${key}` } : {}),
       };
-      body = { model: config.model, messages, max_tokens: maxTokens };
+      body = { model: config.model, messages };
     } else if (config.protocol === 'anthropic') {
       url = messagesUrl(config.baseUrl);
       headers = {
         'content-type': 'application/json',
         'anthropic-version': '2023-06-01',
-        ...(config.key ? { 'x-api-key': config.key } : {}),
+        ...(key ? { 'x-api-key': key } : {}),
       };
+      const system = systemOf(messages);
       body = {
         model: config.model,
         max_tokens: maxTokens,
-        system: systemOf(messages),
+        ...(system ? { system } : {}),
         messages: turns(messages),
       };
     } else {
-      const base = trimSlash(config.baseUrl).replace(/\/models$/i, '');
-      url = `${base}/models/${encodeURIComponent(config.model)}:generateContent${config.key ? `?key=${encodeURIComponent(config.key)}` : ''}`;
-      headers = { 'content-type': 'application/json' };
+      // Gemini：key 走 x-goog-api-key 头（不拼 ?key=）；光域名自动补 /v1beta，带 /v1beta/models 不重复叠。
+      url = geminiUrl(config.baseUrl, config.model);
+      headers = {
+        'content-type': 'application/json',
+        ...(key ? { 'x-goog-api-key': key } : {}),
+      };
+      const system = systemOf(messages);
       body = {
-        ...(systemOf(messages) ? { systemInstruction: { parts: [{ text: systemOf(messages) }] } } : {}),
+        ...(system ? { systemInstruction: { parts: [{ text: system }] } } : {}),
         contents: turns(messages).map((m) => ({
           role: m.role === 'assistant' ? 'model' : 'user',
           parts: [{ text: m.content }],
         })),
         generationConfig: { maxOutputTokens: maxTokens },
       };
+    }
+
+    headers['User-Agent'] = 'zhengyin/1.0';
+    // 目录声明了必传会话头的端点（如 OpenCode Go）每次带一个；调用方没给就新生成。
+    const sessionHeader = sessionHeaderForUrl(url, config.protocol);
+    if (sessionHeader) {
+      headers[sessionHeader] = opts.sessionId?.trim() || randomUUID();
     }
 
     const res = await fetchFn(url, {
@@ -132,7 +159,7 @@ export async function callAi(
     const data = await res.json() as {
       choices?: Array<{ message?: { content?: string | Array<{ text?: string }> } }>;
       content?: Array<{ type?: string; text?: string }>;
-      candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+      candidates?: Array<{ content?: { parts?: Array<{ text?: string; thought?: boolean }> } }>;
     };
     const text = config.protocol === 'openai'
       ? (typeof data.choices?.[0]?.message?.content === 'string'
@@ -142,7 +169,11 @@ export async function callAi(
           : '')
       : config.protocol === 'anthropic'
         ? (data.content ?? []).filter((b) => b?.type === 'text').map((b) => b.text ?? '').join('')
-        : (data.candidates?.[0]?.content?.parts ?? []).map((p) => p?.text ?? '').join('');
+        : (data.candidates?.[0]?.content?.parts ?? [])
+            // 思考模型的推理在 thought 分片里，只取正文。
+            .filter((p) => p?.thought !== true && typeof p?.text === 'string')
+            .map((p) => p.text!)
+            .join('');
 
     if (!text.trim()) throw new AiError(502, 'AI 返回了空内容（可能被安全策略拦了）。');
     return text;

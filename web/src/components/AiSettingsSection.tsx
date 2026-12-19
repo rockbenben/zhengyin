@@ -1,12 +1,12 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import {
-  Alert, Button, Card, Checkbox, Input, Radio, Select, Space, Spin, Tag, Typography, message,
+  Alert, AutoComplete, Button, Card, Checkbox, Flex, Input, Radio, Select, Space, Spin, Tag, Typography, message,
 } from 'antd';
 import { api } from '../api';
 import type {
   AiCliKind, AiEndpointRecord, AiMode, AiProtocol, AiSettings, AiStatusInfo, AiTestResult,
 } from '../types';
-import { AI_PRESETS, visibleAiPresets } from '../lib/aiPresets';
+import { AI_PRESETS, endpointResourcesFor, visibleAiPresets } from '../lib/aiPresets';
 import { clearAiDraft, getAiDraft, setAiDraft } from '../lib/aiDraft';
 import { getPreference, setPreference, SHOW_PLANS_KEY } from '../lib/preferences';
 
@@ -22,6 +22,12 @@ const PROTOCOL_LABELS: Record<AiProtocol, string> = {
   openai: 'OpenAI 兼容',
   anthropic: 'Anthropic',
   gemini: 'Gemini',
+};
+
+const URL_HINTS: Record<AiProtocol, string> = {
+  openai: '支持 Base URL 或完整的 Chat Completions 地址。',
+  anthropic: '支持 Base URL 或完整的 /v1/messages 地址。',
+  gemini: '填写 Gemini API 的 Base URL。',
 };
 
 /**
@@ -44,6 +50,9 @@ const PRESETS_BY_KEY = new Map(AI_PRESETS.map((preset) => [preset.providerKey, p
 const hostOf = (url: string): string => {
   try { return new URL(url).host; } catch { return ''; }
 };
+const originOf = (url: string): string => {
+  try { return new URL(url).origin; } catch { return ''; }
+};
 
 /**
  * 设置页里的「AI 讲解」。
@@ -61,9 +70,8 @@ export default function AiSettingsSection() {
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<AiTestResult | null>(null);
-  const [manualModel, setManualModel] = useState(false);
   const [showPlans, setShowPlans] = useState(() => getPreference(SHOW_PLANS_KEY) === 'on');
-  const originalHosts = useRef<Record<string, string>>({});
+  const originalOrigins = useRef<Record<string, string>>({});
   const providerId = useId();
   const modelId = useId();
 
@@ -74,8 +82,8 @@ export default function AiSettingsSection() {
         setSettings(getAiDraft() ?? s);
         setSavedEndpointId(s.endpointId);
         setStatus(st);
-        originalHosts.current = Object.fromEntries(
-          Object.entries(s.endpoints).map(([k, v]) => [k, hostOf(v.baseUrl)]),
+        originalOrigins.current = Object.fromEntries(
+          Object.entries(s.endpoints).map(([k, v]) => [k, originOf(v.baseUrl)]),
         );
       })
       .catch((e) => setLoadError(e instanceof Error ? e.message : '读取 AI 设置失败'));
@@ -103,7 +111,6 @@ export default function AiSettingsSection() {
 
   const setMode = (mode: AiMode) => {
     edit((s) => ({ ...s, mode }));
-    setManualModel(false);
     setErr(null);
     setTestResult(null);
   };
@@ -136,7 +143,6 @@ export default function AiSettingsSection() {
         endpoints: { ...s.endpoints, [endpointId]: endpoint },
       };
     });
-    setManualModel(false);
     setErr(null);
     setTestResult(null);
   };
@@ -148,8 +154,8 @@ export default function AiSettingsSection() {
     setSavedEndpointId(next.endpointId);
     // 保存过了，草稿就作废——服务端那份才是真的。
     clearAiDraft();
-    originalHosts.current = Object.fromEntries(
-      Object.entries(next.endpoints).map(([k, v]) => [k, hostOf(v.baseUrl)]),
+    originalOrigins.current = Object.fromEntries(
+      Object.entries(next.endpoints).map(([k, v]) => [k, originOf(v.baseUrl)]),
     );
     setStatus(await api.aiStatus());
     return next;
@@ -194,19 +200,25 @@ export default function AiSettingsSection() {
   const switchedMode = status.mode !== settings.mode;
   const switchedProvider = settings.mode === 'api' && settings.endpointId !== savedEndpointId;
 
-  const providerOptions = visibleAiPresets(showPlans, settings.endpointId)
+  const availableProviders = visibleAiPresets(showPlans, settings.endpointId)
     .map((p) => ({ value: p.providerKey, label: p.label }));
-  providerOptions.push({ value: 'custom', label: '自定义' });
+  availableProviders.push({ value: 'custom', label: '自定义' });
   for (const [id, endpoint] of Object.entries(settings.endpoints)) {
     if (id !== 'custom' && !PRESETS_BY_KEY.has(id)) {
-      providerOptions.push({ value: id, label: `自定义 · ${hostOf(endpoint.baseUrl) || id}` });
+      availableProviders.push({ value: id, label: `自定义 · ${hostOf(endpoint.baseUrl) || id}` });
     }
   }
-  const modelOptions = preset?.models.map((model) => ({ value: model.id, label: model.name })) ?? [];
-  const hasModelOptions = modelOptions.length > 0;
+  const savedProviders = availableProviders.filter(({ value }) => Object.hasOwn(originalOrigins.current, value));
+  const providerOptions = [
+    { label: '已保存', options: savedProviders },
+    { label: '服务商目录', options: availableProviders.filter(({ value }) => !Object.hasOwn(originalOrigins.current, value)) },
+  ].filter(({ options }) => options.length > 0);
+  const resources = active && endpointResourcesFor(active.baseUrl, active.protocol);
+  const modelOptions = resources?.models.map((model) => ({ value: model.id, label: model.name })) ?? [];
+  const knownModelIds = new Set(modelOptions.map(({ value }) => value.toLowerCase()));
 
-  const originalHost = originalHosts.current[settings.endpointId];
-  const hostMoved = Boolean(active?.key && originalHost && hostOf(active.baseUrl) !== originalHost);
+  const originalOrigin = originalOrigins.current[settings.endpointId];
+  const originMoved = Boolean(active?.key && originalOrigin && originOf(active.baseUrl) !== originalOrigin);
 
   return (
     <Card
@@ -235,7 +247,7 @@ export default function AiSettingsSection() {
               : `还差一步：${status.reason ?? '还没配好'}`}
         </Typography.Text>
 
-        <Radio.Group value={settings.mode} onChange={(e) => setMode(e.target.value as AiMode)}>
+        <Radio.Group aria-label="讲解方式" value={settings.mode} onChange={(e) => setMode(e.target.value as AiMode)}>
           <Radio value="api">调接口</Radio>
           <Radio value="cli">用本机命令行</Radio>
         </Radio.Group>
@@ -249,7 +261,10 @@ export default function AiSettingsSection() {
         {settings.mode === 'api' ? (
           <Space direction="vertical" size="middle" style={{ width: '100%' }}>
             <div>
-              <Typography.Text strong><label htmlFor={providerId}>服务商</label></Typography.Text>
+              <Flex wrap align="baseline" justify="space-between" gap={8}>
+                <Typography.Text strong><label htmlFor={providerId}>服务商</label></Typography.Text>
+                {resources?.docs && <Typography.Link underline href={resources.docs} target="_blank" rel="noreferrer">API 文档</Typography.Link>}
+              </Flex>
               <Select
                 id={providerId}
                 value={settings.endpointId || undefined}
@@ -262,23 +277,6 @@ export default function AiSettingsSection() {
                 size="large"
                 style={{ width: '100%', marginTop: 8 }}
               />
-              {HAS_SUBSCRIPTION_PLANS && (
-                <details style={{ marginTop: 8 }}>
-                  <summary>高级选项</summary>
-                  <Checkbox
-                    checked={showPlans}
-                    onChange={(e) => {
-                      setShowPlans(e.target.checked);
-                      setPreference(SHOW_PLANS_KEY, e.target.checked ? 'on' : 'off');
-                    }}
-                  >
-                    显示订阅套餐接口
-                  </Checkbox>
-                  <Typography.Text type="secondary" className="measure" style={{ fontSize: 13 }}>
-                    套餐接口仅限在允许的 AI 编程工具中交互式使用。超出使用范围可能导致订阅停用，或账号、密钥被封禁。
-                  </Typography.Text>
-                </details>
-              )}
             </div>
 
             {!active ? (
@@ -309,14 +307,14 @@ export default function AiSettingsSection() {
                     onChange={(e) => patchActive({ baseUrl: e.target.value })}
                   />
                   <Typography.Text type="secondary" style={{ fontSize: 13 }}>
-                    填到版本路径就行（如 https://api.openai.com/v1）；填完整的 /chat/completions 也认。
+                    {URL_HINTS[active.protocol]}
                   </Typography.Text>
                 </div>
 
                 <div>
                   <Typography.Text strong><label htmlFor={modelId}>模型</label></Typography.Text>
-                  <Space.Compact block size="large" style={{ marginTop: 8 }}>
-                    {manualModel || !hasModelOptions ? (
+                  <div style={{ marginTop: 8 }}>
+                    {modelOptions.length === 0 ? (
                       <Input
                         id={modelId}
                         value={active.model}
@@ -327,19 +325,27 @@ export default function AiSettingsSection() {
                         onChange={(e) => patchActive({ model: e.target.value })}
                       />
                     ) : (
-                      <Select
+                      <AutoComplete
                         id={modelId}
-                        value={active.model || undefined}
-                        placeholder="选择或搜索模型"
-                        notFoundContent="没有匹配的模型"
-                        showSearch={{ optionFilterProp: ['label', 'value'] }}
+                        value={active.model}
+                        placeholder="选择或输入模型 ID"
+                        showSearch={{
+                          filterOption: (input, option) => {
+                            const query = input.trim().toLowerCase();
+                            return knownModelIds.has(query) || !!option && (
+                              option.value.toLowerCase().includes(query) || option.label.toLowerCase().includes(query)
+                            );
+                          },
+                        }}
                         virtual={false}
-                        style={{ flex: 1, minWidth: 0 }}
+                        defaultActiveFirstOption={false}
+                        size="large"
+                        style={{ width: '100%' }}
                         options={modelOptions}
                         onChange={(model) => patchActive({ model })}
                         optionRender={({ data }) => (
                           <div style={{ whiteSpace: 'normal', overflowWrap: 'anywhere' }}>
-                            <span>{data.label}{data.value === preset?.model && ' · 默认'}</span>
+                            <span>{data.label}{data.value === resources?.defaultModel && ' · 默认'}</span>
                             {data.label !== data.value && (
                               <Typography.Text type="secondary" style={{ display: 'block', fontSize: 12 }}>
                                 {data.value}
@@ -347,18 +353,23 @@ export default function AiSettingsSection() {
                             )}
                           </div>
                         )}
-                      />
+                      >
+                        <Input spellCheck={false} />
+                      </AutoComplete>
                     )}
-                    {hasModelOptions && (
-                      <Button onClick={() => setManualModel((v) => !v)}>
-                        {manualModel ? '选模型' : '手填 ID'}
-                      </Button>
+                    {modelOptions.length > 0 && (
+                      <Typography.Text type="secondary" style={{ fontSize: 13 }}>
+                        可按名称或 ID 搜索，也可以直接输入模型 ID。
+                      </Typography.Text>
                     )}
-                  </Space.Compact>
+                  </div>
                 </div>
 
                 <div>
-                  <Typography.Text strong>密钥</Typography.Text>
+                  <Flex wrap align="baseline" gap={8}>
+                    <Typography.Text strong>密钥</Typography.Text>
+                    {resources?.apiKeyUrl && <Typography.Link underline href={resources.apiKeyUrl} target="_blank" rel="noreferrer">获取密钥</Typography.Link>}
+                  </Flex>
                   {/* 普通输入框，不是密码框：服务端只回打码后的值，用密码框会把它整串
                       变成圆点，反而看不到「末四位」——而那句话就写在下面。 */}
                   <Input
@@ -374,15 +385,32 @@ export default function AiSettingsSection() {
                   </Typography.Text>
                 </div>
 
-                {hostMoved && (
+                {originMoved && (
                   <Alert
                     type="warning"
                     showIcon
-                    message="接口地址的主机名变了"
+                    message="接口域名、端口或通信协议已变更"
                     description="保存时服务端会清空原来的密钥，避免把旧服务商的 key 发到新地址；需要重填一次。"
                   />
                 )}
               </>
+            )}
+            {HAS_SUBSCRIPTION_PLANS && (
+              <details>
+                <summary>{showPlans ? '高级选项 · 已显示套餐节点' : '高级选项'}</summary>
+                <Checkbox
+                  checked={showPlans}
+                  onChange={(e) => {
+                    setShowPlans(e.target.checked);
+                    setPreference(SHOW_PLANS_KEY, e.target.checked ? 'on' : 'off');
+                  }}
+                >
+                  显示订阅套餐接口
+                </Checkbox>
+                <Typography.Text type="secondary" className="measure" style={{ fontSize: 13 }}>
+                  套餐接口仅限在允许的 AI 编程工具中交互式使用。超出使用范围可能导致订阅停用，或账号、密钥被封禁。
+                </Typography.Text>
+              </details>
             )}
           </Space>
         ) : (

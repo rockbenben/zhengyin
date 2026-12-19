@@ -10,6 +10,9 @@
 
 **Spec:** `docs/superpowers/specs/2026-10-27-electron-ai-design.md`（先读它；本计划实现阶段 3–6）
 
+> **历史记录，不回改。** 当前约定以 `AGENTS.md` 为准；文件地图里的 `server/src/ai/locks.ts`
+> 后来没有单独建，单飞锁在 `app.ts` 与 `agent.ts` 里。
+
 ## Global Constraints
 
 - AI 回复**非流式**；讲解/对话/笔记草稿超时 180s；测试连接 API 30s、CLI 60s；代理 10 分钟。

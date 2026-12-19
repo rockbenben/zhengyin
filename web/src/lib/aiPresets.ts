@@ -1,21 +1,16 @@
-import { PROVIDER_CATALOG, type CatalogModel, type CatalogProvider } from '../vendor/providerCatalog.generated.js';
+import { findCatalogEndpointMatch, PROVIDER_CATALOG, type CatalogProvider } from '../vendor/providerCatalog.generated.js';
 
 export const WEB_AI_PROTOCOLS = ['openai', 'anthropic', 'gemini'] as const;
 export type WebAiProtocol = typeof WEB_AI_PROTOCOLS[number];
 
 export interface AiPreset {
   label: string;
-  /** 完整请求地址 */
-  url: string;
   /** 去掉动作路径的 base */
   base: string;
   /** 设置里这条记录用的键（目录 provider key，或 custom:<地址>） */
   providerKey: string;
-  /** 目录里的 provider key，用来查模型候选 */
-  catalogKey: string;
   protocol: WebAiProtocol;
   model: string;
-  models: readonly Pick<CatalogModel, 'id' | 'name'>[];
   hidden?: true;
 }
 
@@ -32,27 +27,26 @@ const isLocal = (url: string) => /^https?:\/\/(127\.0\.0\.1|localhost)([:/]|$)/.
 const supported = (p: CatalogProvider): p is CatalogProvider & { protocol: WebAiProtocol } =>
   (WEB_AI_PROTOCOLS as readonly string[]).includes(p.protocol) && p.endpoints.length > 0;
 
-function preset(label: string, provider: CatalogProvider, endpoint: CatalogProvider['endpoints'][number], providerKey: string): AiPreset {
+function preset(label: string, provider: CatalogProvider & { protocol: WebAiProtocol }, endpoint: CatalogProvider['endpoints'][number], providerKey: string): AiPreset {
   return {
     label: isLocal(endpoint.url) ? `${label}（本机）` : label,
-    url: endpoint.url,
     base: endpoint.baseUrl,
     providerKey,
-    catalogKey: provider.key,
-    protocol: provider.protocol as WebAiProtocol,
-    model: provider.models.length === 0 ? '' : (provider.defaultModel ?? ''),
-    models: provider.models,
+    protocol: provider.protocol,
+    model: provider.defaultModel ?? '',
     ...(provider.hidden ? { hidden: true as const } : {}),
   };
 }
 
 /**
- * 服务商预置。一家一条记录；同一家的地域端点放在这条记录里当地址候选。
+ * 服务商预置。一家一条记录，默认取目录里的第一个端点。
+ * 当前配置实际使用的地址由目录解析；旧地址仍可使用，但不另建预置。
  * 例外：端点自己带 docs 的（目录里 `llm` 那组本机运行时）每一个都是独立产品，
  * 各自建一条记录，键用 `custom:<地址>`。
  */
 export const AI_PRESETS: readonly AiPreset[] = PROVIDER_CATALOG
-  .filter((p) => !SKIP.has(p.key) && supported(p))
+  .filter(supported)
+  .filter((p) => !SKIP.has(p.key))
   .flatMap((p) => {
     if (p.endpoints.length > 1 && p.endpoints.every((e) => !!e.docs)) {
       return p.endpoints.map((e) => preset(e.label, p, e, `custom:${e.url}`));
@@ -65,10 +59,24 @@ export function visibleAiPresets(showHidden: boolean, currentProviderKey?: strin
   return AI_PRESETS.filter((p) => !p.hidden || p.providerKey === currentProviderKey);
 }
 
-const norm = (url: string) => url.trim().replace(/\/+$/, '').replace(/\/(chat\/completions|messages)$/i, '');
+function localEndpointMatch(url: string, protocol: WebAiProtocol) {
+  if (protocol !== 'openai' || !isLocal(url.trim())) return undefined;
+  const provider = PROVIDER_CATALOG.find((p) => p.key === 'llm');
+  const norm = (value: string) => value.trim().replace(/\/+$/, '').replace(/\/chat\/completions$/, '');
+  const endpoint = provider?.endpoints.find((ep) => isLocal(ep.url) && norm(ep.url) === norm(url));
+  return provider && endpoint ? { provider, endpoint } : undefined;
+}
 
-export function findPresetByUrl(url: string): AiPreset | undefined {
-  const u = norm(url);
-  if (!u) return undefined;
-  return AI_PRESETS.find((p) => norm(p.url) === u || norm(p.base) === u);
+/** Resolve docs and models against the active address/protocol, not the saved preset ID. */
+export function endpointResourcesFor(url: string, protocol: WebAiProtocol) {
+  const match = findCatalogEndpointMatch(url, protocol) ?? localEndpointMatch(url, protocol);
+  if (!match || SKIP.has(match.provider.key)) return undefined;
+  const { provider, endpoint } = match;
+  return {
+    providerKey: provider.key,
+    docs: endpoint?.docs ?? provider.docs,
+    apiKeyUrl: provider.apiKeyUrl,
+    defaultModel: provider.defaultModel,
+    models: provider.models,
+  };
 }

@@ -82,11 +82,11 @@ function sanitizeEndpoint(raw: unknown, stored: AiEndpointRecord | undefined): A
   const prev = stored?.key ?? '';
   const incoming = typeof r.key === 'string' ? r.key.trim() : '';
   const untouched = incoming === '' || (!!prev && incoming === mask(prev));
-  let hostMoved = false;
+  let originMoved = false;
   if (stored?.baseUrl) {
-    try { hostMoved = new URL(stored.baseUrl).host !== u.host; } catch { hostMoved = false; }
+    try { originMoved = new URL(stored.baseUrl).origin !== u.origin; } catch { originMoved = true; }
   }
-  return { protocol: r.protocol, baseUrl, model, key: untouched ? (hostMoved ? '' : prev) : incoming };
+  return { protocol: r.protocol, baseUrl, model, key: untouched ? (originMoved ? '' : prev) : incoming };
 }
 
 export function mergeAiSettings(body: unknown, stored: AiSettings): AiSettings {

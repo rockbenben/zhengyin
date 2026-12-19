@@ -8,6 +8,9 @@ AI 服务商清单由 `web-tools-by-ai` 的 provider 目录同步下发，用户
 这份文件是实施前的正本。改动落到代码之后，`AGENTS.md` 与 `README.md` 里会变假的
 句子要同一批改口（清单见「文档改动」一节）。
 
+> **历史记录，不回改。** 文中「原生菜单」与 `npx install-electron` 是当时方案；菜单栏已撤，
+> Electron 二进制现在按 `AGENTS.md` 用 `node node_modules/electron/install.js` 获取。
+
 ## 目标与不做的事
 
 **要做的**
