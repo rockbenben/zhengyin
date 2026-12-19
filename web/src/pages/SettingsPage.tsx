@@ -252,12 +252,17 @@ export default function SettingsPage() {
                 value={input}
                 onChange={(e) => { setInput(e.target.value); setErr(null); }}
                 onPressEnter={() => void save(true)}
+                // 错误提示就在下面，但对读屏来说那是**另一个节点**：回来改这个框时
+                // 听不到哪一条错了、为什么错。把两者连起来。
+                aria-invalid={err ? true : undefined}
+                aria-describedby={err ? 'mw-key-error' : undefined}
                 // 同首页：默认那个 × 念出来是英文的「close-circle」
                 allowClear={{ clearIcon: <span aria-label="清空">✕</span> }}
               />
 
               {err && (
                 <Alert
+                  id="mw-key-error"
                   type="error"
                   showIcon
                   message={err}

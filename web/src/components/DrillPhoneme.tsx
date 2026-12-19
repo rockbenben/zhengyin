@@ -47,6 +47,16 @@ export default function DrillPhoneme({ ipa, words }: { ipa: string; words: Examp
 
   if (words.length === 0) return null;
 
+  // 短语词条是逐词录的：录哪个词，必须跟下面那句「念「…」」说出口的是同一个词。
+  //
+  // 原来固定录第一个词，而那句一直让人念整条短语——用户照做之后，后半截会被对齐成
+  // 「多发的音」记进统计和复习卡（凭空造出一个不存在的发音问题），而这一页要练的那个音
+  // 一次都没被评到。现在挑**真的带这个音**的那个词（短语里任一词带这个音就会成为例词），
+  // 参考资料也跟着换那个词的录音——有真人录音的词才走真人基准，元音判定靠它。
+  const practice = entry?.words.find((w) => w.tags.includes(`phoneme:${ipa}`)) ?? entry?.words[0];
+  const target = practice?.word ?? picked ?? '';
+  const reference = entry?.audio.find((a) => a.word === target)?.url ?? entry?.phraseAudio?.url ?? null;
+
   return (
     <div>
       <span className="slug">库里含这个音的词 · {words.length} 个</span>
@@ -113,14 +123,15 @@ export default function DrillPhoneme({ ipa, words }: { ipa: string; words: Examp
           {entry && (
             <Space direction="vertical" size={12} style={{ width: '100%' }}>
               <Typography.Text type="secondary" style={{ fontSize: 13 }}>
-                念「{picked}」，念完看评测结果里 {ipa} 那一处对没对。
+                {entry.words.length > 1
+                  ? `念「${picked}」里的「${target}」（短语是逐词录的），念完看评测结果里 ${ipa} 那一处对没对。`
+                  : `念「${target}」，念完看评测结果里 ${ipa} 那一处对没对。`}
               </Typography.Text>
-              {/* 短语按第一个词录（Recorder 本来就是逐词的）；entry 传整条，
-                  这样流水和复习卡记在真实词条上，不会落到裸词上打不开 */}
+              {/* entry 传整条：流水和复习卡记在真实词条上，不会落到裸词上打不开 */}
               <Recorder
-                target={entry.words[0]?.word ?? picked}
+                target={target}
                 entry={entry.text}
-                referenceUrl={entry.audio[0]?.url ?? entry.phraseAudio?.url ?? null}
+                referenceUrl={reference}
                 hint="brief"
               />
               <AsrStatus />

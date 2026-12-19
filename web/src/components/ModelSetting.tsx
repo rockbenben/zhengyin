@@ -59,6 +59,7 @@ export default function ModelSetting() {
         </Typography.Paragraph>
 
         <Radio.Group
+          aria-label="备用评测模型"
           value={state.selected}
           disabled={saving}
           onChange={(e) => void pick(e.target.value as string)}

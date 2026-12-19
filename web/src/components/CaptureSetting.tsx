@@ -28,6 +28,7 @@ export default function CaptureSetting() {
         </Typography.Paragraph>
 
         <Radio.Group
+          aria-label="录音降噪"
           value={off ? 'off' : 'on'}
           onChange={(e) => {
             const next = e.target.value === 'off';

@@ -1,5 +1,6 @@
 import { readFileSync, existsSync } from 'node:fs';
 import type Database from 'better-sqlite3';
+import dayjs from 'dayjs';
 import { phonemeStats, overallStats, stuckWords, PHONEME_STATS_LIMIT, type PhonemeStat } from './db.js';
 import type { NoteStore, Severity } from './notes.js';
 import { localUrl } from './port.js';
@@ -173,7 +174,8 @@ export function renderBlock(db: Database.Database, notes: NoteStore, now: string
   }
 
   const lines: string[] = [BEGIN, '', '## 发音统计', '',
-    `截至 ${now.slice(0, 10)}：共 ${total.attempts} 次评测，涉及 ${total.words} 个词，` +
+    // now 是 UTC 瞬时，档案是写给人看的：日期按本地算，别在晚上把今天记成昨天。
+    `截至 ${dayjs(now).format('YYYY-MM-DD')}：共 ${total.attempts} 次评测，涉及 ${total.words} 个词，` +
     `其中 ${total.clean} 次每个音都对上（${Math.round((total.clean / total.attempts) * 100)}%）。`,
     ''];
 

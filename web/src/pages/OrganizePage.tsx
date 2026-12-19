@@ -244,7 +244,7 @@ export default function OrganizePage({ pollMs = 1000 }: { pollMs?: number }) {
       {!gate && (
         <Card title={status.state === 'idle' ? '想让 AI 做什么' : '再整理一次'}>
           <Space direction="vertical" size="middle" style={{ width: '100%' }}>
-            <Radio.Group value={task} onChange={(e) => { setTask(e.target.value as AgentTask); setErr(null); }}>
+            <Radio.Group aria-label="想让 AI 做什么" value={task} onChange={(e) => { setTask(e.target.value as AgentTask); setErr(null); }}>
               <Space direction="vertical" size="small">
                 <Radio value="organize">
                   <strong>整理发音记录</strong>

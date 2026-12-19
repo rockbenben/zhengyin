@@ -309,3 +309,43 @@ it('缺词提示说明远程查询不保存，本机才保存并提供评测', a
   expect(body).toContain('本机访问会保存词条');
   expect(body).toContain('本机访问时，词典收录的词就能建');
 });
+
+/**
+ * 短语整段参考音的出处——逐词那一行一直标着真人录音 / 合成语音，
+ * 整段那个播放器旁边却什么都不说。两者听感差很远，整段多半还只有合成音，
+ * 不标出来，人会把它当成真人发音去模仿。
+ */
+describe('短语整段参考音也要标来源', () => {
+  function phraseAudioEntry(source: 'mw' | 'tts'): EntryDetail {
+    return {
+      text: 'dopamine detox', createdAt: '',
+      words: [word('dopamine'), word('detox')] as EntryDetail['words'],
+      audio: [], notes: [], review: null,
+      phraseAudio: { source, url: '/api/audio/dopamine-detox.mp3' },
+    } as EntryDetail;
+  }
+
+  async function drawPhrase(source: 'mw' | 'tts') {
+    stub.offline = false;
+    stub.http500 = false;
+    stub.inDictionary = undefined;
+    stub.entry = phraseAudioEntry(source);
+    const { container } = render(
+      <MemoryRouter initialEntries={['/word/dopamine%20detox']}>
+        <Routes><Route path="/word/:text" element={<WordPage />} /></Routes>
+      </MemoryRouter>,
+    );
+    await waitFor(() => expect(container.textContent).toContain('dopamine detox'));
+    return container;
+  }
+
+  it('真人录音说真人录音', async () => {
+    expect((await drawPhrase('mw')).textContent).toContain('真人录音 Merriam-Webster');
+  });
+
+  it('合成音说合成语音，不冒用真人录音', async () => {
+    const t = (await drawPhrase('tts')).textContent ?? '';
+    expect(t).toContain('合成语音');
+    expect(t, '把合成音说成了真人录音').not.toContain('真人录音');
+  });
+});

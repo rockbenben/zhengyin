@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useTitle } from '../lib/useTitle';
-import { Space, Typography } from 'antd';
+import { Space, Spin, Typography } from 'antd';
+import dayjs from 'dayjs';
 import Notice from '../components/Notice';
 import { LoadFailed } from '../components/PageResult';
 import { Link } from 'react-router';
@@ -40,7 +41,9 @@ export default function StatsPage() {
   // 都没有。同一句话在两个文件里各写一份，还各带一套不同的动作，正是这么来的。
   if (err === 'offline') return <Offline />;
   if (err) return <LoadFailed what="统计" />;
-  if (!data || !art) return null;
+  // 这一页要等 /api/stats 和 /api/articulation 两个请求，期间不能是整页空白——
+  // 空白跟「崩了」分不开（其余页面都是 Spin，见 ReviewPage 的同一条说明）。
+  if (!data || !art) return <Spin style={{ marginTop: 48 }} />;
 
   // stuck 是后加的字段：旧的桩/旧响应里可能没有，按空数组降级，别让整页崩
   const { overall, phonemes, stuck = [] } = data;
@@ -277,7 +280,9 @@ function Head({ overall, headline }: { overall: StatsResult['overall']; headline
           {/* 空集是第三种状态，不装成读数：0÷0 印成「0 次全对（0%）」，
               把「还没有数据」说成了「全对率 0%」，而下一行明明写着「还没有评测记录」。 */}
           {overall.attempts > 0 && ` · ${overall.clean} 次全对（${pct}%）`}
-          {overall.firstAt && ` · ${overall.firstAt.slice(0, 10)} 起`}
+          {/* 库里记的是 UTC 瞬时，这行是给人读的日期，按本地日期说——直接切 ISO 串
+              前 10 位等于在 UTC+8 的晚上把「今天练的」说成昨天。 */}
+          {overall.firstAt && ` · ${dayjs(overall.firstAt).format('YYYY-MM-DD')} 起`}
         </p>
       </div>
     </header>

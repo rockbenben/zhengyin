@@ -83,7 +83,14 @@ export default function HomePage() {
    */
   const lookUp = useCallback(async (raw?: string) => {
     const text = (raw ?? kw).trim();
-    if (!text || addingWord) return;
+    // 空输入时按原样静默返回，等于按钮没反应——第一次打开的人最容易先点一下
+    // 「查这个词」看会发生什么，看到的却是屏幕一动不动。说一句就够了，不用禁用按钮：
+    // 按钮禁用只是变灰，而这里真正缺的是「为什么没动」。
+    if (!text && !addingWord) {
+      message.info('先输入一个词、短语或音标，再点「查这个词」');
+      return;
+    }
+    if (addingWord) return;
     setAddingWord(text);
     try {
       // ── 先问一句：这是一个**音**吗？ ──

@@ -112,7 +112,14 @@ export default function WordPage() {
           <StarButton text={entry.text} starred={starred} onChange={setStarred} />
         </div>
         {entry.phraseAudio && (
-          <AudioPlayer src={entry.phraseAudio.url} label={entry.text} />
+          <div className="practice-listen">
+            <AudioPlayer src={entry.phraseAudio.url} label={entry.text} />
+            {/* 整段参考音也要交代出处：真人录音和合成音听感差很远，跟逐词的
+                那一行用同一句话，别让人以为整段只有合成音。 */}
+            <span className="audio-source">
+              {entry.phraseAudio.source === 'mw' ? '真人录音 Merriam-Webster' : '合成语音'}
+            </span>
+          </div>
         )}
       </header>
 

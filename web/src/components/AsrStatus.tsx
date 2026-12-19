@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Button, Typography } from 'antd';
+import { Button, Typography, message } from 'antd';
 import { api } from '../api';
 import { checkModelAvailability, type ModelAvailability } from '../lib/asr';
 import { asrStartupLabel, asrStartupPollMs } from '../lib/asrStartup';
@@ -64,8 +64,14 @@ export default function AsrStatus({ pollMs, compact = false }: { pollMs?: number
       onClick={async () => {
         setBusy(true);
         try {
-          setS(await api.asrRestart());
+          const next = await api.asrRestart();
+          setS(next);
           setReload((n) => n + 1);
+          // 没装 uv 时重启什么都不会发生：服务端探一遍还是没有，界面一字不变。
+          // 不解释的话，这颗按钮看起来就是坏的——而这正是用户最先会去按的那一颗。
+          if (next.state === 'no-uv') {
+            message.info('还是没有可用的 uv——先按上面的方法装好，再回来点这里或重启服务');
+          }
         } catch {
           setStatusError('未能重启识别服务，请确认正音的后台服务仍在运行。');
         } finally {

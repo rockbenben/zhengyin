@@ -85,7 +85,7 @@ export default function NoteEditor({ draft, open, onClose, onSaved }: {
           <Input aria-label="标题" value={title} onChange={(e) => setTitle(e.target.value)} />
         </div>
 
-        <Radio.Group value={scope} onChange={(e) => setScope(e.target.value as NoteScope)}>
+        <Radio.Group aria-label="笔记范围" value={scope} onChange={(e) => setScope(e.target.value as NoteScope)}>
           <Radio value="phoneme">讲这个音</Radio>
           <Radio value="word">讲这个词</Radio>
         </Radio.Group>

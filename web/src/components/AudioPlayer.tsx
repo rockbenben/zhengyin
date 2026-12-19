@@ -96,6 +96,7 @@ export default function AudioPlayer({ src, label }: Props) {
       </Button>
       <Segmented
         size="small"
+        aria-label="播放速度"
         value={rate}
         onChange={(v) => setRate(v as number)}
         options={RATE_OPTIONS}

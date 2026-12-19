@@ -10,6 +10,10 @@
 
 **Spec:** `docs/superpowers/specs/2026-10-27-electron-ai-design.md`（执行前先读它；本计划从它出发，冲突时以 spec 为准并回报）
 
+> **历史记录，不回改。** 本文写于 2026-10-27，当前操作约定以仓库根 `AGENTS.md` 为准；文中的
+> `npx install-electron` 已被取代（现在用 `node node_modules/electron/install.js`），
+> `desktop/src/menu.ts` 也已随菜单栏撤销。
+
 ## Global Constraints
 
 - 平台：**Windows x64 only**（首发）。NSIS + zip；自动更新只点亮 NSIS；zip 不初始化更新器。

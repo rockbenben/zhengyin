@@ -52,7 +52,7 @@ const micSupported = typeof navigator !== 'undefined' && Boolean(navigator.media
  *
  * `navigator.mediaDevices` 只在安全上下文里暴露：localhost 算，`http://192.168.x.x`
  * 不算。所以从局域网地址打开时它直接是 undefined——而说「当前浏览器不支持录音」
- * 是误诊。这条会真撞上：服务监听 0.0.0.0，手机或另一台电脑打开时查词/音素/笔记
+ * 是误诊。这条会真撞上：把服务开放到局域网（HOST=0.0.0.0）后，手机或另一台电脑打开时查词/音素/笔记
  * 都正常，唯独录音被挡，那时必须说清是地址的问题。
  */
 const insecureOrigin = typeof window !== 'undefined' && window.isSecureContext === false;
