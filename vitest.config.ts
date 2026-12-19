@@ -15,8 +15,10 @@ import react from '@vitejs/plugin-react';
  *
  * 抬上来是因为全量跑会偶发假红——机器上同时还跑着这个应用本身（server + 占
  * 1.2GB 模型的边车），几条重的用例正好压在 5 秒线上。真卡死照样红，只是晚十秒。
+ * 30 秒是给磁盘/杀软很慢的 Windows 留的余量：105 次原子写那一档在本机实测单独跑
+ * 要 7–10 秒，并发跑全量时 15 秒线会整片超时。
  */
-const TIMEOUT = 15_000;
+const TIMEOUT = 30_000;
 
 export default defineConfig({
   test: {

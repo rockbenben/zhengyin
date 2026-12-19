@@ -49,6 +49,24 @@ describe.each([['浅色', LIGHT], ['深色', DARK]] as Array<[string, Palette]>)
   (_theme, p) => {
     const components = makeTheme(p).components as Record<string, Record<string, string>>;
 
+    /**
+     * 控件边界是**辨认输入框的唯一依据**，WCAG 2.2 AA 要求 3:1。
+     *
+     * 这条以前没人量：版面线 rule 同时兼着控件边框，压纸只有 1.29:1，
+     * 而浅色主题下整套界面又把底色收成了纸色、阴影全取消——于是输入框
+     * 没有字的时候几乎与纸同色。输入框里填上字之后更像正文，用户看不出能改。
+     * 现在四个表单控件各自用 edge，rule 只做版面分隔。
+     */
+    it('控件边线压在纸上和侧栏纸上都不低于 3:1', () => {
+      for (const [name, bg] of [['纸', p.paper], ['侧栏纸', p.paperDeep]] as const) {
+        const r = contrast(p.edge, bg);
+        expect(r, `edge ${p.edge} 压${name} ${bg} 只有 ${r.toFixed(2)}:1`).toBeGreaterThanOrEqual(3);
+      }
+      for (const name of ['Input', 'Select', 'Checkbox', 'Radio']) {
+        expect(components[name]?.colorBorder, `${name} 没接到 edge`).toBe(p.edge);
+      }
+    });
+
     it('下拉选中项及其模型 ID 在悬停时仍然可读', () => {
       const select = components.Select;
       for (const bg of [select.optionSelectedBg, select.controlItemBgActiveHover]) {

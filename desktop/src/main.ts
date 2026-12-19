@@ -75,8 +75,15 @@ function errorPage(logFile: string): string {
 
 function createWindow(healthy: boolean): void {
   win = new BrowserWindow({
+    name: 'main-window',
+    windowStatePersistence: { bounds: true, displayMode: false },
     width: 1200,
     height: 800,
+    // 窗口可以拖到很小，而界面的重排链条最窄一档是 420px——再往下就没有兜底了，
+    // 顶栏会挤成一团、词条大字和设置页的分段控件都会被切掉，看着像应用坏了。
+    // 640×480 是桌面窗口的常见下限，也给窄版顶栏留出了余量。
+    minWidth: 640,
+    minHeight: 480,
     icon: ICON,
     show: false,
     // preload 是网页跟主进程之间唯一的通道：菜单栏撤了以后，原来挂在菜单上的
@@ -195,7 +202,13 @@ function registerIpc(): void {
     writeDesktopSettings(SETTINGS_FILE, next);
     settings = next;
   });
-  handle(CHANNEL.openDataFolder, () => { void shell.openPath(dataRoot); });
+  // openPath 失败时 **resolve 一段错误字符串**，并不 reject——用 `void` 把它丢掉
+  // 就等于什么都不说：数据文件夹被删了、资源管理器被安全软件挡了，按钮点了全无反应。
+  // 抛出去，网页那边的 run() 会用 message.error 说出来。
+  handle(CHANNEL.openDataFolder, async () => {
+    const problem = await shell.openPath(dataRoot);
+    if (problem) throw new Error(`打不开数据文件夹：${problem}`);
+  });
   handle(CHANNEL.changeDataFolder, () => { void changeDataFolder(); });
   handle(CHANNEL.reload, () => { win?.reload(); });
   handle(CHANNEL.quit, () => { app.quit(); });
@@ -299,14 +312,6 @@ async function bootstrap(): Promise<void> {
     if (lockFailed) return;
     installPermissions();
 
-    // 「点通知装更新」不能只靠实例事件：实例被 GC 掉就收不到激活
-    // （Electron 的 `handleActivation` 文档里就写着这一条）。
-    // 它还管另外两种情况：冷启动（从通知点开应用）和通知中心里
-    // 没有内存副本的残留通知——那两种靠实例事件更收不到。
-    if (process.platform === 'win32' && Notification.isSupported()) {
-      Notification.handleActivation(() => { updater?.restartToInstall(); });
-    }
-
     // 更新器要在开窗**之前**起来：网页一打开就会问「有没有更新器」，
     // 那时候这个答案得是对的（晚一步的话，头一次问会得到「没有」，
     // 更新那一档得等网页下一次三秒轮询才冒出来）。
@@ -337,6 +342,21 @@ async function bootstrap(): Promise<void> {
         onChange: () => {},
       });
       updater.scheduleAuto();
+    }
+
+    // 「点通知装更新」不能只靠实例事件：实例被 GC 掉就收不到激活
+    // （Electron 的 `handleActivation` 文档里就写着这一条）。
+    // 它还管另外两种情况：冷启动（从通知点开应用）和通知中心里
+    // 没有内存副本的残留通知——那两种靠实例事件更收不到。
+    //
+    // **必须在上面的更新器建好之后注册。** handleActivation 有个容易忽略的语义：
+    // 注册之前就已经发生过激活时，回调会被立刻用那次的参数调一遍。更新器还没建好
+    // 就注册，冷启动那次「点通知打开应用」会同步打到 updater 还是 null 的时刻，
+    // 静默丢掉——而冷启动恰恰是这条路径最常见的样子。
+    // 走 installWhenReady 而不是 restartToInstall：新进程里没有「已下好」这个内存状态，
+    // 它要先把「用户要装」记下来，再去触发一次检查。
+    if (process.platform === 'win32' && Notification.isSupported()) {
+      Notification.handleActivation(() => { updater?.installWhenReady(); });
     }
 
     registerIpc();

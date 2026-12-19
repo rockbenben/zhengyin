@@ -13,6 +13,16 @@ import {
 import { APP_NAME, APP_TAGLINE, REPO_URL } from './lib/brand';
 import { STATS_CHANGED } from './lib/events';
 
+/** 收进「更多」的那几页：路径 → 页面名。窄窗靠它说清「你现在在哪」。 */
+const MORE_PAGES: Array<{ path: string; label: string }> = [
+  { path: '/phonemes', label: '音素' },
+  { path: '/notes', label: '发音笔记' },
+  { path: '/stats', label: '发音统计' },
+  { path: '/assistant', label: 'AI 助教' },
+  { path: '/organize', label: 'AI 整理' },
+  { path: '/settings', label: '设置' },
+];
+
 /** 设置页靠它换墨。用 Outlet context 而不是另起一个全局 store——只有一个消费者 */
 export interface InkContext {
   hue: number;
@@ -76,6 +86,12 @@ export default function AppLayout() {
     '/phonemes', '/notes', '/review', '/stats', '/assistant', '/organize', '/settings',
   ].find((path) => loc.pathname.startsWith(path === '/phonemes' ? '/phoneme' : path)) ?? '/';
 
+  // 窄窗（<992px）只有「查词 / 复习」摆在顶栏上，其余六页收进「更多」。
+  // 那六页里任何一页都不再有任何可见的选中标记——顶栏三个入口全是未选中态，
+  // 用户看不出自己在哪。所以「更多」按钮要把当前页的名字带上。
+  // 宽窗这一整组是摊开的，用不到这张表（.nav-more 只在窄窗出现）。
+  const currentMore = MORE_PAGES.find((m) => m.path === selected) ?? null;
+
   const navLink = (to: string, icon: ReactNode, label: ReactNode) => (
     <Link to={to} aria-current={selected === to ? 'page' : undefined} onClick={() => setShowMore(false)}>
       {icon}
@@ -112,10 +128,15 @@ export default function AppLayout() {
               ref={moreButton}
               aria-expanded={showMore}
               aria-controls="nav-more-panel"
+              // 当前页在折叠组里时，这个按钮就是它唯一的可见线索：
+              // aria-current 让读屏知道「你现在在这一组里」，文案再带上页名。
+              aria-current={currentMore ? 'page' : undefined}
+              aria-label={currentMore ? `更多（当前：${currentMore.label}）` : undefined}
               onClick={() => setShowMore(!showMore)}
             >
               <MenuOutlined aria-hidden="true" />
               更多
+              {currentMore && <span className="nav-more-current">· {currentMore.label}</span>}
             </button>
             <div className="nav-more-panel" id="nav-more-panel" data-open={showMore}>
               <div className="nav-group">
@@ -135,7 +156,15 @@ export default function AppLayout() {
               <div className="nav-foot">
                 <UserSwitcher />
                 {attempts !== null && <span>已评测 <b>{attempts}</b> 次</span>}
-                <a className="nav-repo" href={REPO_URL} target="_blank" rel="noreferrer">
+                {/* 图标对辅助技术是装饰，但链接名里得有「GitHub」——
+                    只说「源码」的话，读屏用户不知道它去哪儿。 */}
+                <a
+                  className="nav-repo"
+                  href={REPO_URL}
+                  target="_blank"
+                  rel="noreferrer"
+                  aria-label="在 GitHub 上查看正音源码"
+                >
                   <GithubOutlined aria-hidden="true" />
                   源码
                 </a>

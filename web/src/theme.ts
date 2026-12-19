@@ -33,7 +33,8 @@ export interface Palette {
   blue: string;       // 蓝版：你发的音
   blueSoft: string;   // 蓝版的淡网点：底纹、悬停
   slot: string;       // 空槽的虚线。只用于线，不用于文字（对比度不够读）
-  rule: string;       // 版面线
+  rule: string;       // 版面线（分隔用，不指示可操作）
+  edge: string;       // 控件边线：输入框、下拉框、复选框、单选框
   quiet: string;      // 弱文字
   amber: string;      // 提醒（模型拿不准、待办）
   red: string;        // 只给破坏性操作
@@ -49,6 +50,7 @@ const LIGHT_BASE = {
   black: '#17161b',
   slot: '#b9b4a8',
   rule: '#dedace',
+  edge: '#8d877b',
   quiet: '#514c43',
   amber: '#8a5d0d',
   red: '#a3372c',
@@ -61,6 +63,7 @@ const DARK_BASE = {
   black: '#eae7dd',
   slot: '#4b473f',
   rule: '#302d28',
+  edge: '#777168',
   quiet: '#9a948a',
   amber: '#d3a44e',
   red: '#e08b7f',
@@ -247,8 +250,28 @@ export function makeTheme(p: Palette): ThemeConfig {
         colorErrorBg: p.paper, colorErrorBorder: p.red, colorErrorText: p.red,
       },
       Progress: { defaultColor: p.blue, remainingColor: p.rule },
-      Input: { activeShadow: 'none' },
+      /**
+       * ── 控件边线单独一条颜色，**不沿用 rule** ──
+       *
+       * rule 是版面线：分隔表格、卡片、区块。它压在纸上只有 1.29:1，那是对的——
+       * 分隔线不指示可操作，太深反而把版面切碎。
+       *
+       * 但输入框/下拉框/复选框的边框是**辨认控件的唯一依据**：这套主题把所有底色
+       * 都收成了纸色、阴影全部取消，输入框里没字的时候，边界就是它能被看见的全部。
+       * WCAG 2.2 AA 对这类边界要 3:1，而 rule 是 1.29:1——等于没有边界：
+       * 填完字的输入框和正文一模一样，用户看不出哪儿能改。
+       *
+       * edge 是单独量过的：浅 #8d877b 压纸 3.39 / 压侧栏纸 3.10；
+       * 深 #777168 压纸 3.63 / 压侧栏纸 3.87。theme.test.tsx 盯着这条。
+       *
+       * **只覆盖这四个组件**，不动全局 colorBorder：那是同一根 rule，
+       * 全局改会把卡片边框、表格线一起压深，版面就变重了。
+       */
+      Input: { activeShadow: 'none', colorBorder: p.edge },
+      Checkbox: { colorBorder: p.edge },
+      Radio: { colorBorder: p.edge },
       Select: {
+        colorBorder: p.edge,
         optionSelectedColor: p.black,
         optionSelectedBg: p.blueSoft,
         controlItemBgActiveHover: p.blueSoft,

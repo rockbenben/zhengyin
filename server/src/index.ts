@@ -251,7 +251,13 @@ if (existsSync(webDist)) {
 
   // `/` 必须抢在 serveStatic 前面：静态中间件会把目录请求直接映射到 index.html 并原样
   // 返回，那条路径上加不了响应头——于是最常用的入口恰恰是唯一还会被缓存的那个。
+  //
+  // `/index.html` 同理，而且更容易被漏掉：它是**同一个**外壳，只是走了文件名这条路
+  // （书签、笔记里写死的相对链接、输入地址栏都会到这里）。serveStatic 会把它原样返回，
+  // 于是同一份 HTML 有两条响应头完全不同的路径：一条有 CSP 且不缓存，一条两样都没有。
+  // 那不只是缓存问题——没带 CSP 的那一份，整个应用页面的防线是敞开的。
   app.get('/', shell);
+  app.get('/index.html', shell);
   app.use('/*', serveStatic({ root: webDist }));
   app.get('*', (c) => {
     // /api/* 的路由已在 createApp() 里注册在前面，命中的请求到不了这儿；只有真正未知的

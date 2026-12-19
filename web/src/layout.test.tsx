@@ -166,6 +166,27 @@ describe('窄屏导航', () => {
     expect(panel.getAttribute('data-open')).toBe('false');
     expect(document.activeElement).toBe(button);
   });
+
+  /**
+   * 窄窗只把「查词 / 复习」摆在顶栏，其余六页收进「更多」。停在「设置」这类页面时，
+   * 顶栏三个入口全是未选中态——**看不出自己在哪**。所以「更多」按钮要带上当前页名。
+   */
+  it('当前页在折叠组里时，「更多」按钮要说得出来是哪一页', async () => {
+    const c = render(
+      <MemoryRouter initialEntries={['/settings']}><AppLayout /></MemoryRouter>,
+    ).container;
+    const button = c.querySelector<HTMLButtonElement>('button.nav-more')!;
+    await waitFor(() => expect(button.textContent).toMatch(/设置/));
+    expect(button.getAttribute('aria-current')).toBe('page');
+    expect(button.getAttribute('aria-label'), '读屏要听得出当前页').toMatch(/设置/);
+  });
+
+  it('当前页就在顶栏上时，不给「更多」硬加一个当前标记', async () => {
+    const c = draw();
+    const button = c.querySelector<HTMLButtonElement>('button.nav-more')!;
+    await waitFor(() => expect(c.textContent).toMatch(/复习/));
+    expect(button.getAttribute('aria-current')).toBeNull();
+  });
 });
 
 /**

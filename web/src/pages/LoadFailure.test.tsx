@@ -98,6 +98,26 @@ describe('连不上服务时，页面不能白着也不能瞎猜', () => {
     await waitFor(() => expect(c.textContent).toMatch(/没有这个音素/));
   });
 
+  /**
+   * 桌面版的安装目录里**没有启动器**（服务由主进程自己拉起，见 desktop/src/main.ts）。
+   * 照着浏览器那段去找「启动.cmd」的人，只会在一个空文件夹里翻——这一屏出现时
+   * 他本来就已经手足无措了。所以桌面版必须换一段能走通的话。
+   */
+  it('桌面版：不叫人去双击一个安装包根本没带的启动器', async () => {
+    (window as unknown as { zhengyinDesktop?: unknown }).zhengyinDesktop = {
+      openDataFolder: () => Promise.resolve(),
+    };
+    try {
+      const c = draw(<PhonemesPage />);
+      await waitFor(() => expect(c.textContent).toMatch(/重新打开/));
+      expect(c.textContent, '桌面版没有启动器，却叫人去双击').not.toMatch(SAYS_HOW);
+      // 数据文件夹那条通道不经过服务，桌面版在这一屏上要摆出来
+      expect(c.textContent).toMatch(/打开数据文件夹/);
+    } finally {
+      delete (window as unknown as { zhengyinDesktop?: unknown }).zhengyinDesktop;
+    }
+  });
+
   it('服务在跑、只是这次失败 → 给刷新，不叫人去启动已经在跑的服务', async () => {
     stub.mode = 'error';
     const c = draw(<PhonemesPage />);

@@ -13,40 +13,43 @@ on:
   push:
     tags: ['v*']
   workflow_dispatch:
-    inputs:
-      tag: { description: 'Existing tag to rebuild, e.g. v1.0.0', required: true }
 
 permissions:
   contents: read
 
 concurrency:
-  group: release-${{ inputs.tag || github.ref_name }}
-  cancel-in-progress: false
+  group: release-${{ github.ref_name }}
+  queue: max
 
 env:
-  TAG: ${{ inputs.tag || github.ref_name }}
+  TAG: ${{ github.ref_name }}
 
 jobs:
   validate:
     runs-on: ubuntu-22.04
     outputs:
+      commit: ${{ steps.version.outputs.commit }}
       version: ${{ steps.version.outputs.version }}
     steps:
-      - uses: actions/checkout@v7
-        with: { ref: '${{ env.TAG }}' }
-      - id: version
-        name: tag 与两份 package.json 对账
+      - name: Require the release tag ref
+        if: github.ref_type != 'tag'
         shell: bash
-        run: |
-          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::$TAG 不是 vX.Y.Z"; exit 1; }
-          v="${TAG#v}"
-          root=$(node -p "require('./package.json').version")
-          desk=$(node -p "require('./desktop/package.json').version")
-          if [ "$root" != "$v" ]; then echo "::error::version mismatch: root package.json $root != tag $v"; exit 1; fi
-          if [ "$desk" != "$v" ]; then echo "::error::version mismatch: desktop/package.json $desk != tag $v"; exit 1; fi
-          echo "version=$v" >> "$GITHUB_OUTPUT"
+        run: echo '::error::Dispatch this workflow on the target tag ref' && exit 1
+      - uses: actions/checkout@v7
+        with: { ref: '${{ github.sha }}' }
       - uses: actions/setup-node@v7
         with: { node-version: 26, cache: npm }
+      - id: version
+        run: node .github/scripts/release-version.mjs resolve electron
+      - name: Check the remote tag and published release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_COMMIT: ${{ steps.version.outputs.commit }}
+        run: node .github/scripts/release-state.mjs guard
+      - name: Apply the release version
+        env:
+          APP_VERSION: ${{ steps.version.outputs.version }}
+        run: node .github/scripts/release-version.mjs apply electron desktop
       - run: npm ci
       - name: 核对 Electron 工具链大版本
         run: |
@@ -61,6 +64,9 @@ jobs:
             console.log(name, version);
           }
           NODE
+      - name: Require the committed release notes
+        shell: bash
+        run: test -s "docs/releases/$TAG.md"
       - run: npm test
       - name: uv lock 与 pyproject 同步
         run: |
@@ -72,9 +78,13 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
-        with: { ref: '${{ env.TAG }}' }
+        with: { ref: '${{ needs.validate.outputs.commit }}' }
       - uses: actions/setup-node@v7
         with: { node-version: 26, cache: npm }
+      - name: Apply the release version
+        env:
+          APP_VERSION: ${{ needs.validate.outputs.version }}
+        run: node .github/scripts/release-version.mjs apply electron desktop
       - run: npm ci
       # Electron 42 起 npm install 不再代下二进制；直接调包里的 install.js，
       # 别用 npx install-electron（本地 bin 缺失时它会回落到 registry 上的同名包）。
@@ -90,6 +100,7 @@ jobs:
       # 到 publish 那边 latest.yml 就落在 dist/release/ 而不是 dist/ 根上。
       - uses: actions/upload-artifact@v7
         with:
+          overwrite: true
           name: dist-win
           if-no-files-found: error
           path: |
@@ -98,11 +109,15 @@ jobs:
             desktop/release/*.blockmap
       - uses: actions/upload-artifact@v7
         with:
+          overwrite: true
           name: dist-zip
           if-no-files-found: error
           path: desktop/release-zip/*.zip
 
   publish:
+    concurrency:
+      group: desktop-release-publication
+      queue: max
     needs: [validate, build]
     runs-on: ubuntu-latest
     permissions:
@@ -111,6 +126,7 @@ jobs:
       attestations: write
       artifact-metadata: write
     env:
+      SOURCE_COMMIT: ${{ needs.validate.outputs.commit }}
       GH_TOKEN: ${{ github.token }}
       REPO: ${{ github.repository }}
       VERSION: ${{ needs.validate.outputs.version }}
@@ -118,9 +134,11 @@ jobs:
       # 发布说明是**仓库里的文件**（docs/releases/<tag>.md），所以这一份必须 checkout。
       # 少了这一步，工作目录里只有 dist/，下面那句「缺发布说明就停」每次都命中——
       # 发版 100% 失败，而且报错看着像"说明没写"，其实只是仓库没取下来。
-      # 取的是**被打 tag 的那个提交**（ref: $TAG），不是默认分支。
+      # 取的是**被打 tag 的那个提交**（ref: needs.validate.outputs.commit），不是默认分支。
       - uses: actions/checkout@v7
-        with: { ref: '${{ env.TAG }}' }
+        with: { ref: '${{ needs.validate.outputs.commit }}' }
+      - uses: actions/setup-node@v7
+        with: { node-version: 26 }
       - uses: actions/download-artifact@v8
         with: { pattern: 'dist-*', merge-multiple: true, path: dist }
       - name: 校验 latest.yml 与它指向的文件
@@ -135,10 +153,28 @@ jobs:
         run: |
           ls dist/*-setup.exe >/dev/null 2>&1 || { echo "::error::缺 NSIS 安装包"; exit 1; }
           ls dist/*.zip >/dev/null 2>&1 || { echo "::error::缺免安装 zip"; exit 1; }
+      - name: Verify updater payload hashes
+        shell: bash
+        working-directory: dist
+        run: |
+          set -euo pipefail
+          for manifest in latest.yml; do
+            yq -o=json '.' "$manifest" > "$RUNNER_TEMP/feed.json"
+            jq -e --arg version "${TAG#v}" '.version == $version and (.files | type == "array" and length > 0)' "$RUNNER_TEMP/feed.json" >/dev/null
+            jq -er '.files[] | [.url, .sha512] | @tsv' "$RUNNER_TEMP/feed.json" > "$RUNNER_TEMP/feed.tsv"
+            while IFS=$'\t' read -r name digest; do
+              [[ -n "$name" && "$name" != */* && -f "$name" && -n "$digest" ]]
+              actual=$(openssl dgst -sha512 -binary < "$name" | openssl base64 -A)
+              [[ "$actual" == "$digest" ]] || { echo "::error::$manifest SHA512 mismatch: $name"; exit 1; }
+            done < "$RUNNER_TEMP/feed.tsv"
+          done
+
       - name: SHA256SUMS（LF）
         run: cd dist && sha256sum -- * > SHA256SUMS && cat SHA256SUMS
       - uses: actions/attest@v4
         with: { subject-checksums: dist/SHA256SUMS }
+      - name: Check the remote tag and published release
+        run: node .github/scripts/release-state.mjs guard
       - name: 建/复用草稿并上传
         run: |
           # 发布说明是**仓库里的中文文件**，不是 GitHub 自动生成的提交笔记。
@@ -155,16 +191,18 @@ jobs:
               --notes-file "$notes" --fail-on-no-commits
           fi
           gh release upload "$TAG" -R "$REPO" dist/* --clobber
-      - name: 发布并设 latest
+      - name: Publish the verified draft
+        shell: bash
         run: |
-          id=$(gh api "repos/$REPO/releases?per_page=100" --jq ".[] | select(.tag_name==\"$TAG\" and .draft) | .id")
-          gh api -X PATCH "repos/$REPO/releases/$id" -F draft=false -f make_latest=true >/dev/null
+          set -euo pipefail
+          RELEASE_ID=$(gh release view "$TAG" --repo "$REPO" --json databaseId --jq .databaseId)
+          export RELEASE_ID
+          node .github/scripts/release-state.mjs publish dist
       - name: 匿名核验（像真实用户）
         run: |
-          [ "$(gh api "repos/$REPO/releases/latest" --jq .tag_name)" = "$TAG" ] || { echo "::error::releases/latest 不是 $TAG"; exit 1; }
           ok=
           for _ in $(seq 1 10); do
-            curl -fsSL "https://github.com/$REPO/releases/latest/download/latest.yml" | grep -q "^version: $VERSION$" && { ok=1; break; }
+            curl -fsSL "https://github.com/$REPO/releases/download/$TAG/latest.yml" | grep -q "^version: $VERSION$" && { ok=1; break; }
             sleep 60
           done
           [ -n "$ok" ] || { echo "::error::公开的 latest.yml 十分钟后仍不是 $VERSION"; exit 1; }

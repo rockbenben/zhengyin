@@ -15,6 +15,7 @@ import type { UserInfo } from '../types';
 export function UserSwitcher({ reload = () => window.location.reload() }: { reload?: () => void }) {
   const [info, setInfo] = useState<UserInfo | null>(null);
   const [adding, setAdding] = useState(false);
+  const [creating, setCreating] = useState(false);
   const [name, setName] = useState('');
 
   useEffect(() => { api.user().then(setInfo).catch(() => setInfo(null)); }, []);
@@ -39,13 +40,17 @@ export function UserSwitcher({ reload = () => window.location.reload() }: { relo
 
   async function create() {
     const n = name.trim();
-    if (n === '') return;
+    // 建用户 + 切用户是两次请求，慢的时候连点两下会建出两个人、或切到半路上。
+    if (n === '' || creating) return;
+    setCreating(true);
     try {
       await api.createUser(n);
       await api.switchUser(n);        // 建完就切过去——按钮上就是这么写的
       reload();
     } catch (e) {
       message.error(e instanceof Error ? e.message : '建不了');
+    } finally {
+      setCreating(false);
     }
   }
 
@@ -69,7 +74,11 @@ export function UserSwitcher({ reload = () => window.location.reload() }: { relo
       </Dropdown>
       <Modal
         title="添加用户" open={adding} onOk={() => void create()}
-        onCancel={() => setAdding(false)} okText="建好并切过去" cancelText="算了"
+        // 进行中不许关：关掉之后那两次请求还在飞，用户看到的是「没建成」但人已经建了。
+        onCancel={() => { if (!creating) setAdding(false); }}
+        okText="建好并切过去" cancelText="算了"
+        confirmLoading={creating}
+        okButtonProps={{ disabled: creating || name.trim() === '' }}
       >
         <Input value={name} onChange={(e) => setName(e.target.value)} aria-label="新用户名字" placeholder="名字，比如：张三" />
       </Modal>

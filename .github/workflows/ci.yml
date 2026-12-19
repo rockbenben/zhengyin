@@ -40,6 +40,12 @@
 
 name: CI
 
+# 这个工作流只在 Linux/Windows runner 上跑测试和打包门禁，不需要写任何东西。
+# 不写这一段时用的是仓库默认 token 权限（历史上是 read/write）：pull_request 触发的
+# job 跑的是别人提交的代码，能用什么权限不该由仓库的历史默认值决定。
+permissions:
+  contents: read
+
 on:
   push:
     branches: [main]

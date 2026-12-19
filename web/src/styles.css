@@ -301,18 +301,25 @@ body {
   font: 18px/1 var(--font-ipa);
   color: var(--black);
 }
-/* 没错过的音：压弱，但仍要读得出来——整张表的意义就是让你认出每一格是什么音 */
-.grid-table td[data-heat="0"] .grid-cell { color: var(--quiet); opacity: .55; }
+/* 没错过的音：压弱，但仍要读得出来——整张表的意义就是让你认出每一格是什么音。
+   **不许再叠 opacity。** 上一版是 quiet + .55 透明，合成后压在纸上只有 2.67:1
+   （AA 要 4.5）——而没错过的音恰恰是这张表的绝大多数格子。
+   quiet 自己就是 8.09:1（浅）/ 5.84:1（深），跟 black 的 17:1 已经拉开了层次。 */
+.grid-table td[data-heat="0"] .grid-cell { color: var(--quiet); }
 .grid-table td[data-heat="1"] { background: color-mix(in srgb, var(--blue) 12%, transparent); }
 .grid-table td[data-heat="2"] { background: color-mix(in srgb, var(--blue) 30%, transparent); }
 .grid-table td[data-heat="3"] { background: color-mix(in srgb, var(--blue) 55%, transparent); }
 .grid-table td[data-heat="4"] { background: var(--blue); }
 .grid-table td[data-heat="4"] .grid-cell { color: var(--paper); }
+/* 右上角那个错误计数。**底色是蓝的（heat1-3 是蓝的透明叠加），字就不能也是蓝的**：
+   上一版蓝压蓝实测 2.99:1（浅 heat3）/ 2.34:1（深 heat3），错得最多、最该被读的
+   那几格反而最看不清。改成黑墨后是 5.93–14.03（浅）/ 4.56–11.62（深），
+   只有整格铺满蓝的 heat4 继续用纸色（7.27:1 深 / 9.08:1 浅）。 */
 .grid-count {
   position: absolute; top: 3px; right: 5px;
   font: 700 9.5px/1 var(--font-mono);
   font-variant-numeric: tabular-nums;
-  color: var(--blue);
+  color: var(--black);
 }
 .grid-table td[data-heat="4"] .grid-count { color: var(--paper); }
 /* 整列命中时在列底压一道实线，把"错误集中在这个部位"这件事说出来 */
@@ -587,6 +594,11 @@ code { white-space: nowrap; }
 .app-nav a .due-count { margin-inline-start: auto; }
 .app-nav .nav-foot { margin-block-start: auto; }
 .nav-more { display: none; }
+/* 窄窗「更多」按钮上的当前页名（来源见 layout.tsx 的 MORE_PAGES）。
+   420px 以下收起来：那一档顶栏只剩最窄的余量，页名会把「复习」挤出屏外。
+   aria-current 仍在按钮上、面板里那一项也有选中标记，读屏不受影响。 */
+.nav-more-current { color: var(--blue); font-weight: 600; }
+@media (max-width: 420px) { .nav-more-current { display: none; } }
 
 @media (min-width: 992px) and (min-height: 280px) {
   .app-rail { overflow: clip; }
@@ -676,7 +688,8 @@ code { white-space: nowrap; }
 }
 
 @media (forced-colors: active) {
-  .app-nav a[aria-current="page"] { outline: 2px solid Highlight; outline-offset: -2px; }
+  .app-nav a[aria-current="page"],
+  .nav-more[aria-current="page"] { outline: 2px solid Highlight; outline-offset: -2px; }
 }
 
 /* ── 单选圆点要跟它标记的那一行齐 ─────────────────────────────────────────

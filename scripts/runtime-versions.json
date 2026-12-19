@@ -1,7 +1,7 @@
 {
   "node": {
-    "version": "26.12.1",
-    "sha256": "b3efd5c70cba3308ed46e7e699a9b8aac075bbc6b027fcb39c84c31acc25e2b4"
+    "version": "26.13.1",
+    "sha256": "e2edda75bfb089654705cf65a13b58933bfd5f57148e8ebda916f58a2474f1f7"
   },
   "uv": {
     "version": "0.11.3",
