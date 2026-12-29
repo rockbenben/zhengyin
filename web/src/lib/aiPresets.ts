@@ -75,7 +75,7 @@ export function endpointResourcesFor(url: string, protocol: WebAiProtocol) {
   return {
     providerKey: provider.key,
     docs: endpoint?.docs ?? provider.docs,
-    apiKeyUrl: provider.apiKeyUrl,
+    apiKeyUrl: endpoint?.apiKeyUrl ?? provider.apiKeyUrl,
     defaultModel: provider.defaultModel,
     models: provider.models,
   };

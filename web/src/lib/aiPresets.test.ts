@@ -29,3 +29,11 @@ describe('AI 预置', () => {
     expect(endpointResourcesFor('https://proxy.invalid/v1', 'openai')).toBeUndefined();
   });
 });
+
+import { PROVIDER_CATALOG } from '../vendor/providerCatalog.generated.js';
+
+it('uses the selected endpoint credentials rather than the default region', () => {
+  const provider = PROVIDER_CATALOG.find(p => p.protocol === 'openai' && p.endpoints.some(e => e.apiKeyUrl))!;
+  const endpoint = provider.endpoints.find(e => e.apiKeyUrl)!;
+  expect(endpointResourcesFor(endpoint.baseUrl, 'openai')?.apiKeyUrl).toBe(endpoint.apiKeyUrl);
+});
