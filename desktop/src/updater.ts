@@ -121,6 +121,8 @@ export function createUpdater(autoUpdater: AutoUpdaterLike, hooks: UpdaterHooks)
   autoUpdater.on('error', (e) => {
     const msg = (e as Error | undefined)?.message ?? String(e);
     hooks.log(`更新出错：${msg}`);
+    // An unsuccessful attempt must never authorize a later download.
+    pendingInstall = false;
     if (state === 'downloading') hooks.showError(msg);
     set('error');
   });
@@ -138,6 +140,7 @@ export function createUpdater(autoUpdater: AutoUpdaterLike, hooks: UpdaterHooks)
     void autoUpdater.checkForUpdates().catch((e: unknown) => {
       const msg = (e as Error | undefined)?.message ?? String(e);
       hooks.log(`检查更新失败：${msg}`);
+      pendingInstall = false;
       if (!quiet) hooks.showError(msg);
       set('error');
     });

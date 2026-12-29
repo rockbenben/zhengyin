@@ -206,4 +206,30 @@ describe('点过通知就一定装上', () => {
     expect(au.quitAndInstall).not.toHaveBeenCalled();
     expect(u.versionReady()).toBe('1.3.0');
   });
+
+  it('a failed download cancels the install intent before a later update', () => {
+    const { handlers, au, u, balloons } = make();
+    u.installWhenReady();
+    handlers.get('update-available')?.();
+    handlers.get('error')?.(new Error('download interrupted'));
+    u.checkManual();
+    handlers.get('update-available')?.();
+    handlers.get('update-downloaded')?.({ version: '1.3.0' });
+    expect(au.quitAndInstall).not.toHaveBeenCalled();
+    expect(balloons).toHaveLength(1);
+    expect(u.versionReady()).toBe('1.3.0');
+  });
+
+  it('a rejected check cancels the install intent before retrying', async () => {
+    const { handlers, au, u, balloons } = make();
+    au.checkForUpdates.mockRejectedValueOnce(new Error('offline'));
+    u.installWhenReady();
+    await Promise.resolve();
+    await Promise.resolve();
+    u.checkManual();
+    handlers.get('update-available')?.();
+    handlers.get('update-downloaded')?.({ version: '1.3.0' });
+    expect(au.quitAndInstall).not.toHaveBeenCalled();
+    expect(balloons).toHaveLength(1);
+  });
 });
