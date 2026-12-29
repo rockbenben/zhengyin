@@ -122,7 +122,7 @@ Electron 升级重编原生模块。打包 job 因此固定用 Node 26（现在�
 | `notes/<音或词>-<中文描述>.md` | 一个音 / 一类问题一篇。**这是你产出的东西** |
 | `desktop/` | Electron 桌面外壳：窗口、首启向导、随包运行时、打包与更新。**没有菜单栏**——应用级的动作改在应用里摆（见下面「桌面外壳」那一节）。`desktop/vendor/` 和 `desktop/release*/` 是构建产物，不进版本库 |
 | `web/src/lib/desktop.ts` | 桌面外壳的桥（`window.zhengyinDesktop`）：**浏览器模式里根本没有它**，网页据此决定要不要摆那些桌面动作 |
-| `docs/releases/<tag>.md` | 每一版的发布说明（纯中文）。**它就是发布正文**——workflow 直接拿去当 release body，缺文件发布就停。文件名带 `v`（`v1.0.0.md`），因为 workflow 找的是 `docs/releases/$TAG.md`，而 `$TAG` 就是带 `v` 的 tag |
+| `docs/releases/` | 已有版本历史说明保留；新版本用 release-notes skill 在 GitHub 草稿内起草，不新增仓库说明文件 |
 | `docs/superpowers/` | **历史设计稿**（当时的计划与规格）。它记录的是那次的决定，**不回改**——里面嵌着 shell 片段和旧方案（比如当年打算把「更换数据文件夹…」放进原生菜单），照着现在的样子改反而会篡改记录。散文排版守卫也明确排除了它 |
 | `workflows/` | AI 的提示词正本：`coach.md`（讲解、笔记草稿、助教对话）、`agent.md`（整理边界）、`agent-api.md`（接口整理方案格式）。桌面版从只读资源根读它 |
 | `data/notes/` | 本机笔记，AI 写这里；随附 `notes/` 只读，同名时本机优先 |
@@ -817,26 +817,15 @@ zip 免安装版没有可覆盖的安装根），网页不自己判断。
 
 **别把计时挂在 rAF 上**：rAF 是「画面在动」时才有的，界面不画的时候它就不来。
 
-## 发布说明是仓库里的中文文件
+## GitHub 发布说明
 
-**每一版的发布说明就是 `docs/releases/<tag>.md`**（文件名带 `v`，例 `v1.0.0.md`——
-workflow 找的是 `docs/releases/$TAG.md`，而 `$TAG` 就是带 `v` 的 tag），纯中文，发布时 workflow 直接把它
-当 release 正文（`.github/workflows/release.yml` 的 `--notes-file`）。
-**缺文件发布就停**——宁可发布失败，也不要发一份说明不全的版本。
-
-**重跑要用仓库里的说明覆盖草稿正文。** 上一次跑到建草稿之后才挂（上传、发布、匿名核验），草稿已经存在；再跑时若只认「草稿在 → 跳过创建」，正文就永远停在那次旧的说明上，改过的 `docs/releases/<tag>.md` 一个字都不会生效（实测发生过）。所以那一步先看 `isDraft`：还是草稿就用 `gh release edit --notes-file` 把正文换成仓库文件，再用 `--clobber` 重传产物；已经正式发布的 tag 直接报错退出，不覆盖已发布的说明。
+发布前用 release-notes skill 按上一正式版到目标提交的真实差异写中文说明，保存在同 tag 的 GitHub Release 草稿中，不新增仓库发布说明文件。已有历史说明保留。CI 重跑保留已有草稿正文；仅无草稿时生成安装提示和自动说明兜底。正式发布过的 tag 不覆盖。
 
 **发布是全自动的，不设人工审批。** publish job 不挂 required reviewers（`desktop-app-standard` 的默认）：构建、更新清单、SHA256 和 attestation 都校验过就直接公开。要临时把关，自己在那次发版上加环境保护规则，别把它写成默认流程——写进去之后每一版都要卡在等人点。
 
 **工具链大版本有一份单独的对照表**：`.github/desktop-version-targets.json`（electron 45 / electron-builder 26 / electron-updater 6），release 的 validate 会在 `npm ci` 之后核对实际装出来的三件套大版本——升级时三处一起改，别只改 `desktop/package.json`。
 
-**`publish` 那一步必须 checkout**：发布说明是仓库里的文件，而每个 job 跑在
-**干净的 runner** 上——不取仓库，工作目录里只有 `dist/`，那句「缺发布说明就停」
-每次都命中，一版也发不出去（而且报错看着像「说明没写」，其实只是仓库没取下来）。
-取的是**被打 tag 的那个提交**（`ref: needs.validate.outputs.commit`），不是默认分支。
-
-**不用 GitHub 自动生成的提交笔记**：那是从英文 commit 生成的，等于在一份中文说明里
-塞一段英文。本项目只有中文，说明也就只该有中文。
+**`publish` 那一步必须 checkout**：发布守卫和验证脚本来自目标 tag 的提交 (`ref: needs.validate.outputs.commit`)，不是默认分支。
 
 **别给中文文档配一个英文版。** 同一个说法写两遍（中 / 英并排）就是两个版本，
 README、发布说明、启动脚本的注释里都长过这种：

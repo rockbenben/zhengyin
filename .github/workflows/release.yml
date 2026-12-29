@@ -4,7 +4,7 @@
 # → 单一 publish（校验 feed / SHA256 / attestation / 自动公开 / 匿名核验）。
 # **发布是全自动的，不设人工审批**（desktop-app-standard 的默认）：publish job 不挂
 # required reviewers，校验通过就直接公开——给这里加人工门禁会让每次发版都卡住。
-# 发布说明用**仓库里的中文文件** `docs/releases/<tag>.md`；缺文件就停，不发半成品。
+# 发布说明在 GitHub 草稿中用 release-notes skill 起草；无草稿时生成安装提示与自动更新说明。
 #
 # 平台首发只有 Windows x64，见 .desktop-policy.json；mac/Linux 的偏离和复查条件也写在那里。
 # 本文件必须留在默认分支（`workflow_dispatch` 只从默认分支取 workflow）；tag 触发跑的是被打 tag 那个提交里的 workflow。
@@ -64,9 +64,6 @@ jobs:
             console.log(name, version);
           }
           NODE
-      - name: Require the committed release notes
-        shell: bash
-        run: test -s "docs/releases/$TAG.md"
       - run: npm test
       - name: uv lock 与 pyproject 同步
         run: |
@@ -131,9 +128,7 @@ jobs:
       REPO: ${{ github.repository }}
       VERSION: ${{ needs.validate.outputs.version }}
     steps:
-      # 发布说明是**仓库里的文件**（docs/releases/<tag>.md），所以这一份必须 checkout。
-      # 少了这一步，工作目录里只有 dist/，下面那句「缺发布说明就停」每次都命中——
-      # 发版 100% 失败，而且报错看着像"说明没写"，其实只是仓库没取下来。
+      # 发布守卫和版本校验脚本来自目标 tag，必须 checkout。
       # 取的是**被打 tag 的那个提交**（ref: needs.validate.outputs.commit），不是默认分支。
       - uses: actions/checkout@v7
         with: { ref: '${{ needs.validate.outputs.commit }}' }
@@ -176,19 +171,15 @@ jobs:
       - name: Check the remote tag and published release
         run: node .github/scripts/release-state.mjs guard
       - name: 建/复用草稿并上传
+        shell: bash
         run: |
-          # 发布说明是**仓库里的中文文件**，不是 GitHub 自动生成的提交笔记。
-          # 后者是从英文 commit 生成的，等于在一份中文说明里塞一段英文——
-          # 本项目只有中文，说明也就只该有中文。缺文件就停：宁可发布失败，
-          # 也不要发出一份说明不全的版本。
-          notes="docs/releases/$TAG.md"
-          [ -f "$notes" ] || { echo "::error::缺发布说明 $notes，先写好这一版的中文说明再打 tag"; exit 1; }
+          set -euo pipefail
+          # Keep the release-notes skill's hand-written GitHub draft body, including on reruns.
           if is_draft=$(gh release view "$TAG" -R "$REPO" --json isDraft --jq .isDraft 2>/dev/null); then
-            [ "$is_draft" = true ] || { echo "::error::$TAG 已经发布过了，改版本号"; exit 1; }
-            gh release edit "$TAG" -R "$REPO" --notes-file "$notes"
+            [ "$is_draft" = true ] || { echo "::error::$TAG is already published; bump the version instead"; exit 1; }
           else
             gh release create "$TAG" -R "$REPO" --draft --verify-tag --title "$TAG" \
-              --notes-file "$notes" --fail-on-no-commits
+              --notes 'Windows x64：选择安装版 setup.exe 或免安装 ZIP；ZIP 需手动更新。首次逐音素评测需联网下载模型。可用 SHA256SUMS 校验下载文件。' --generate-notes --fail-on-no-commits
           fi
           gh release upload "$TAG" -R "$REPO" dist/* --clobber
       - name: Publish the verified draft
