@@ -197,7 +197,10 @@ def to_mono_16k(raw: bytes) -> np.ndarray:
     if info.channels > 8 or info.samplerate > 384000:
         raise ValueError("音频超过支持的声道或采样率")
     data, sr = sf.read(io.BytesIO(raw), dtype="float32", always_2d=True)
-    mono = data.mean(axis=1)
+    # 浮点 WAV 可包含 NaN 或无穷值，重采样可能跳过坏点，先检查原始帧。
+    if not np.isfinite(data).all():
+        raise ValueError("音频含无效采样值")
+    mono = data.mean(axis=1, dtype=np.float64).astype(np.float32)
     if sr != SAMPLE_RATE:
         n = int(round(len(mono) * SAMPLE_RATE / sr))
         if n <= 1:

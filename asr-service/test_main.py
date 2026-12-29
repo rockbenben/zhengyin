@@ -40,6 +40,14 @@ class AudioContract(unittest.TestCase):
     def test_exact_duration_limit_is_accepted(self):
         self.assertEqual(main.to_mono_16k(self.wav(30)).shape, (480000,))
 
+    def test_non_finite_wav_is_rejected_before_inference(self):
+        for sample in (np.nan, np.inf, -np.inf):
+            with self.subTest(sample=sample):
+                out = io.BytesIO()
+                sf.write(out, np.array([0., sample, 0.]), 16000, format="WAV", subtype="FLOAT")
+                with self.assertRaisesRegex(ValueError, "无效采样"):
+                    main.to_mono_16k(out.getvalue())
+
     def test_bad_audio_remains_400(self):
         class Request:
             async def stream(self):
