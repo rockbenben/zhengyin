@@ -49,7 +49,10 @@ function proseOf(src: string): Array<{ line: number; text: string }> {
   src.split(/\r?\n/).forEach((line, i) => {
     if (/^\s*```/.test(line)) { inFence = !inFence; return; }
     if (inFence) return;
-    const text = line.split(/(`[^`]*`)/g).filter((p) => !p.startsWith('`')).join('');
+    // Markdown 中的 HTML 标签也是语法，属性的引号不属于散文。
+    // 只移除语法完整的标签，保留标签之外的文字（例如 <sub> 的正文）。
+    const text = line.split(/(`[^`]*`)/g).filter((p) => !p.startsWith('`')).join('')
+      .replace(/<\/?[a-z][\w-]*(?:\s+[\w:-]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+))?)*\s*\/?>/gi, '');
     if (text.trim()) out.push({ line: i + 1, text });
   });
   return out;
@@ -57,6 +60,12 @@ function proseOf(src: string): Array<{ line: number; text: string }> {
 
 describe('中文散文的排版', () => {
   const files = trackedFiles().filter(isProse);
+
+  it('忽略 HTML 属性语法但仍检查标签内外的正文', () => {
+    const md = '<img src="demo.webp" alt="示例" width="760">\n<sub>正文“引号”</sub>，以及 "引号"';
+    expect(proseOf(md)).toEqual([{ line: 2, text: '正文“引号”，以及 "引号"' }]);
+    expect(proseOf('<img src="demo.webp">注意!')).toEqual([{ line: 1, text: '注意!' }]);
+  });
 
   it('散文中不用 ASCII 双引号、不用弯引号，一律用「」', () => {
     const bad: string[] = [];
