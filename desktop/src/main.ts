@@ -209,7 +209,7 @@ function registerIpc(): void {
     const problem = await shell.openPath(dataRoot);
     if (problem) throw new Error(`打不开数据文件夹：${problem}`);
   });
-  handle(CHANNEL.changeDataFolder, () => { void changeDataFolder(); });
+  handle(CHANNEL.changeDataFolder, changeDataFolder);
   handle(CHANNEL.reload, () => { win?.reload(); });
   handle(CHANNEL.quit, () => { app.quit(); });
   handle(CHANNEL.about, () => { showAbout(); });
@@ -246,7 +246,18 @@ async function changeDataFolder(): Promise<void> {
 }
 
 async function bootstrap(): Promise<void> {
-  settings = readDesktopSettings(SETTINGS_FILE);
+  try {
+    settings = readDesktopSettings(SETTINGS_FILE);
+  } catch {
+    await dialog.showMessageBox({
+      type: 'error',
+      title: '无法读取桌面设置',
+      message: '原设置没有改动，已暂停启动以免选错数据文件夹。',
+      detail: '请检查文件的读取权限，或用备份恢复设置后重试。\n' + SETTINGS_FILE,
+    });
+    app.quit();
+    return;
+  }
   let backupFile: string | null = null;
 
   // 没有菜单栏。Electron 默认那条「文件 / 帮助」在 Windows 上是窗口的一部分，

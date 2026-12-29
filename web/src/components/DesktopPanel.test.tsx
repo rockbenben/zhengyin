@@ -79,6 +79,34 @@ describe('菜单栏撤了以后，它的动作改在这一段里', () => {
     expect(bridge.openDataFolder).toHaveBeenCalled();
   });
 
+  it('选择文件夹等待桌面回执，不重复打开；失败后显示原因并可重试', async () => {
+    const fail = vi.spyOn(message, 'error').mockImplementation(() => undefined as never);
+    let rejectChoice!: (error: Error) => void;
+    vi.mocked(bridge.changeDataFolder).mockReturnValueOnce(
+      new Promise<void>((_resolve, reject) => { rejectChoice = reject; }),
+    );
+    try {
+      render(<DesktopPanel />);
+      const button = await screen.findByRole('button', { name: /更换数据文件夹/ }) as HTMLButtonElement;
+      fireEvent.click(button);
+      expect(button.disabled).toBe(true);
+      fireEvent.click(button);
+      expect(bridge.changeDataFolder).toHaveBeenCalledTimes(1);
+      rejectChoice(new Error('无法写入桌面设置'));
+      // antd 的内部 loading 也会拦截点击，它和原生 disabled 分两次恢复。
+      await waitFor(() => {
+        expect(button.disabled).toBe(false);
+        expect(button.classList.contains('ant-btn-loading')).toBe(false);
+      });
+      expect(fail).toHaveBeenCalledWith('无法写入桌面设置');
+      fireEvent.click(button);
+      await waitFor(() => expect(button.disabled).toBe(false));
+      expect(bridge.changeDataFolder).toHaveBeenCalledTimes(2);
+    } finally {
+      fail.mockRestore();
+    }
+  });
+
   it('开发模式才有开发者工具', async () => {
     render(<DesktopPanel />);
     await screen.findByRole('button', { name: /退\s*出/ });

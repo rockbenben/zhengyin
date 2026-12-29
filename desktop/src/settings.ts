@@ -25,21 +25,26 @@ export function isPreference(key: unknown, value: unknown): key is PreferenceKey
 }
 
 export function readDesktopSettings(file: string): DesktopSettings | null {
-  if (!existsSync(file)) return null;
+  let text: string;
   try {
-    const raw = JSON.parse(readFileSync(file, 'utf8')) as Partial<DesktopSettings>;
-    if (raw.schemaVersion !== 1 || typeof raw.appRoot !== 'string' || !raw.appRoot.trim()) return null;
-    const result: DesktopSettings = { schemaVersion: 1, appRoot: raw.appRoot };
-    const preferences: RendererPreferences = {};
-    for (const key of PREFERENCE_KEYS) {
-      const value = raw.preferences?.[key];
-      if (isPreference(key, value)) preferences[key] = value;
-    }
-    if (Object.keys(preferences).length) result.preferences = preferences;
-    return result;
-  } catch {
-    return null;
+    text = readFileSync(file, 'utf8');
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+    throw error;
   }
+
+  const raw = JSON.parse(text) as Partial<DesktopSettings> | null;
+  if (raw?.schemaVersion !== 1 || typeof raw.appRoot !== 'string' || !raw.appRoot.trim()) {
+    throw new Error('设置格式不受支持，或者缺少数据文件夹。');
+  }
+  const result: DesktopSettings = { schemaVersion: 1, appRoot: raw.appRoot };
+  const preferences: RendererPreferences = {};
+  for (const key of PREFERENCE_KEYS) {
+    const value = raw.preferences?.[key];
+    if (isPreference(key, value)) preferences[key] = value;
+  }
+  if (Object.keys(preferences).length) result.preferences = preferences;
+  return result;
 }
 
 export function writeDesktopSettings(file: string, s: DesktopSettings): void {

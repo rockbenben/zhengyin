@@ -17,6 +17,8 @@ export default function DesktopPanel() {
   const [state, setState] = useState<DesktopState | null>(null);
   const [stateError, setStateError] = useState<string | null>(null);
   const prevUpdateState = useRef<UpdateState | null>(null);
+  const changingFolder = useRef(false);
+  const [folderDialogOpen, setFolderDialogOpen] = useState(false);
 
   const refresh = useCallback(() => {
     bridge?.state()
@@ -61,6 +63,18 @@ export default function DesktopPanel() {
 
   if (!bridge) return null;
 
+  const chooseFolder = async (): Promise<void> => {
+    if (changingFolder.current) return;
+    changingFolder.current = true;
+    setFolderDialogOpen(true);
+    try {
+      await run(() => bridge.changeDataFolder());
+    } finally {
+      changingFolder.current = false;
+      setFolderDialogOpen(false);
+    }
+  };
+
   return (
     <Card title="桌面版" size="small">
       <Space direction="vertical" size="middle" style={{ width: '100%' }}>
@@ -77,7 +91,7 @@ export default function DesktopPanel() {
 
         <Space wrap>
           <Button onClick={() => void run(() => bridge.openDataFolder())}>打开数据文件夹</Button>
-          <Button onClick={() => void run(() => bridge.changeDataFolder())}>更换数据文件夹…</Button>
+          <Button loading={folderDialogOpen} disabled={folderDialogOpen} onClick={() => void chooseFolder()}>更换数据文件夹…</Button>
         </Space>
 
         {/* 更新的那几项**只有 NSIS 安装版有**（zip 免安装版没有可覆盖的安装根），
